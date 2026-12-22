@@ -1,23 +1,25 @@
-# SpottingRoom — Project Rules
+# SceneNotes — Project Rules
 
 ## Voice & Copy (Non-Negotiable)
 - Write in plain, direct, human filmmaking language on every page, button, tooltip, error, and doc.
 - **No AI jargon, no hype, no poetic subtitles.** Never say "AI-powered", "autonomous orchestration", "unlock", "seamless", "elevate", or "redefining visual storytelling".
-- Use plain names for plain things: **Film**, **Cut**, **Scene**, **Sound Cues**, **Export**, **Guide**.
+- Use plain names for plain things: **Film**, **Scene**, **Note**, **Problem**, **Fix**, **Submit**, **Search**, **Guide**.
 
 ## Product Ethics
-- Strictly **supportive and non-generative**. Never generate synthetic audio, video, or scripts.
-- Every automated suggestion stays inspectable, tied to concrete evidence (timestamp, transcript line, audio metric), and requires human review before final export.
+- Strictly **supportive and grounded in real filmmakers' words**. Never invent filmmaker opinions or generate synthetic scenes/scripts.
+- Every quote and timestamp in a Scene Note must be verified against the original source transcript or audio and approved by a human before publishing.
+- Credit every filmmaker, department head, and original source video/interview clearly with links back.
 
 ## UI & Design Standards
-- Support **both Light and Dark mode** with a smooth toggle respecting OS preference. Keep the video player cleanly framed in both themes.
-- Use refined, highly readable typography (`Newsreader` for understated headings, `Inter` for UI/body, `JetBrains Mono` with `tabular-nums` for timecodes).
-- Include tasteful modern motion, hover states, loading skeletons/transitions, and smooth scroll behavior while respecting `prefers-reduced-motion`.
-- **Do not hand-roll solved UI/media primitives.** Use proven libraries (`shadcn/ui` / Radix, `TanStack Table`, `wavesurfer.js`, `lucide-react`, `motion`) and follow **Modern Web Guidance** for native dialogs, popovers, responsive tables, color scheme, and accessibility.
-- Maintain a built-in **`Guide`** page explaining filmmaking and sound post-production concepts in plain English for beginners.
+- Support **both Light and Dark mode** with a smooth toggle respecting OS preference.
+- Use refined, highly readable typography (`Newsreader` for headings, `Inter` for UI/body, `JetBrains Mono` with `tabular-nums` for timestamps).
+- Include tasteful modern animations, transitions, loading states, hover effects, and smooth scrolling while respecting `prefers-reduced-motion`.
+- **Do not hand-roll solved UI primitives.** Use proven libraries (`shadcn/ui` / Radix, `lucide-react`, `motion`, etc.) and follow **Modern Web Guidance** for dialogs, popovers, forms, color scheme, and accessibility.
+- Maintain a built-in **`Guide`** page explaining filmmaking basics and crew roles in plain English for beginners.
+- **UI/UX design status:** Layout and visual direction will be designed intentionally in its own pass before frontend coding starts.
 
 ## Engineering Principles
-- Follow **SOLID**, **YAGNI**, and **KISS**. Keep modules small, cohesive, and explicit at boundaries.
-- Document **CAP trade-offs** explicitly: Postgres (strong consistency) owns cues, reviews, re-conform lineage, and workflow checkpoints; Cloudflare R2 owns durable media blobs; external APIs (Gemini, Deepgram/Groq, Freesound, Jamendo) fail gracefully with idempotent retries and clear partial states.
-- **Offload heavy compute** to cloud APIs and serverless workers (Modal). Do not require local GPU or heavy local ML inference during dev or demo.
+- Follow **SOLID**, **YAGNI**, and **KISS**. Keep modules small, cohesive, and clear at boundaries.
+- Document **CAP trade-offs** explicitly: Postgres (strong consistency) owns notes, credits, verification status, approvals, and workflow checkpoints; external APIs (Deepgram/Groq, Gemini) fail gracefully with bounded retries and clear draft states.
+- **Offload heavy compute** to cloud APIs. Do not require local GPU or heavy local ML inference during dev or demo.
 - Budget guardrail: stay within **$0–$20/mo** using free tiers and GitHub Student Developer Pack credits.

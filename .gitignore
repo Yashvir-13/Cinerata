@@ -1,34 +1,102 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Node / Next.js
-node_modules/
-.next/
-out/
-dist/
-
+# =========================
 # Environment & secrets
+# =========================
 .env
 .env.local
 .env.*.local
+*.env
+!.env.example
+!backend/.env.example
+!frontend/.env.example
 
-# Local media / eval artifacts
+# =========================
+# Python
+# =========================
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+*.egg-info/
+.installed.cfg
+*.egg
+wheels/
+
+# Python testing, typing & linting
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+
+# =========================
+# Node / Next.js / Frontend
+# =========================
+node_modules/
+.next/
+out/
+.turbo/
+.vercel/
+.pnpm-store/
+*.tsbuildinfo
+next-env.d.ts
+frontend/coverage/
+
+# Playwright E2E
+frontend/playwright-report/
+frontend/test-results/
+playwright/.cache/
+
+# =========================
+# Databases, local media & eval caches
+# =========================
+*.db
+*.sqlite
+*.sqlite3
+*.pkl
 *.mp4
 *.mov
+*.mkv
 *.wav
 *.mp3
-*.pkl
+*.m4a
+*.webm
 evals/cache/
+evals/results/
 tmp/
+.cache/
 
-# OS / IDE
+# =========================
+# OS & editors
+# =========================
 .DS_Store
+.DS_Store?
 Thumbs.db
-.vscode/
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/extensions.json
 .idea/
+
+# =========================
+# Logs & debug
+# =========================
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
