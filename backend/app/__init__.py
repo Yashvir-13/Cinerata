@@ -1,0 +1,1 @@
+"""SceneNotes FastAPI backend package."""
