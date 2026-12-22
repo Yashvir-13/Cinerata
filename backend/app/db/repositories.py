@@ -94,6 +94,8 @@ async def upsert_canonical_film(session: AsyncSession, film: FilmInput) -> Film:
         source_embed_url=film.source_embed_url,
         budget_tier=film.budget_tier.value,
     )
+    # "flush" sends the INSERT to the DB transaction now so `created.id` exists,
+    # without permanently committing yet (the caller decides when to commit or roll back).
     session.add(created)
     await session.flush()
     return created
@@ -243,10 +245,13 @@ async def publish_scene_note(
     note.status = NoteStatus.PUBLISHED.value
     note.published_at = utc_now()
 
+    # Replace derived search chunks inside the same transaction as the publish update.
+    # That way `scene_notes` and `note_search_index` never drift out of sync.
     await session.execute(
         delete(NoteSearchIndex).where(NoteSearchIndex.scene_note_id == note.id)
     )
 
+    # Postgres stores a tokenized `tsvector` for full-text search; SQLite stores plain text.
     bind = session.get_bind()
     is_postgres = bind is not None and bind.dialect.name == "postgresql"
 

@@ -23,3 +23,7 @@
 - Document **CAP trade-offs** explicitly: Postgres (strong consistency) owns notes, credits, verification status, approvals, and workflow checkpoints; external APIs (Deepgram/Groq, Gemini) fail gracefully with bounded retries and clear draft states.
 - **Offload heavy compute** to cloud APIs. Do not require local GPU or heavy local ML inference during dev or demo.
 - Budget guardrail: stay within **$0–$20/mo** using free tiers and GitHub Student Developer Pack credits.
+
+## Collaboration & Code Comments
+- Add short, plain-English `#` comments in code explaining *why* non-obvious helpers, types, or database tricks exist so the code is easy to read and learn from.
+- After completing a task, briefly explain what was built and how the pieces connect (avoid rushing past concepts silently).
