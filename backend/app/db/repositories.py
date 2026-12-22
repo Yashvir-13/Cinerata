@@ -1,0 +1,296 @@
+"""Canonical database repositories for Films, People, Credits, and Scene Notes."""
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Film, FilmCredit, NoteSearchIndex, Person, SceneNote
+from app.db.models.base import utc_now
+from app.domain.enums.budget_tier import BudgetTier
+from app.domain.enums.department import Department
+from app.domain.enums.note_status import NoteStatus
+from app.domain.enums.source_type import SourceType
+from app.domain.schemas.credit import CreditInput
+from app.domain.schemas.film import FilmInput
+from app.domain.schemas.media import MediaItem
+from app.domain.schemas.note import DraftNotePayload
+
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+
+def normalize_name(text: str) -> str:
+    """Normalize a film title or person name for deduplication checks."""
+    return _NON_ALNUM_RE.sub(" ", text.lower()).strip()
+
+
+def slugify(text: str) -> str:
+    """Build a URL-safe slug from a Scene Note title."""
+    slug = _NON_ALNUM_RE.sub("-", text.lower()).strip("-")
+    return slug or "scene-note"
+
+
+async def _generate_unique_slug(session: AsyncSession, title: str) -> str:
+    base = slugify(title)
+    existing = (
+        await session.execute(
+            select(SceneNote.slug).where(
+                (SceneNote.slug == base) | (SceneNote.slug.like(f"{base}-%"))
+            )
+        )
+    ).scalars().all()
+    if base not in existing:
+        return base
+
+    taken = set(existing)
+    counter = 2
+    while f"{base}-{counter}" in taken:
+        counter += 1
+    return f"{base}-{counter}"
+
+
+async def upsert_canonical_film(session: AsyncSession, film: FilmInput) -> Film:
+    """Return an existing canonical Film (by tmdb_id or normalized title+year) or create one."""
+    norm_title = normalize_name(film.title)
+    existing: Film | None = None
+
+    if film.tmdb_id is not None:
+        existing = (
+            await session.execute(select(Film).where(Film.tmdb_id == film.tmdb_id))
+        ).scalar_one_or_none()
+
+    if existing is None:
+        existing = (
+            await session.execute(
+                select(Film).where(
+                    Film.tmdb_id.is_(None),
+                    Film.normalized_title == norm_title,
+                    Film.year == film.year,
+                )
+            )
+        ).scalar_one_or_none()
+
+    if existing is not None:
+        if film.tmdb_id is not None and existing.tmdb_id is None:
+            existing.tmdb_id = film.tmdb_id
+        if film.poster_url:
+            existing.poster_url = film.poster_url
+        if film.film_url:
+            existing.film_url = film.film_url
+        if film.source_embed_url:
+            existing.source_embed_url = film.source_embed_url
+        await session.flush()
+        return existing
+
+    created = Film(
+        tmdb_id=film.tmdb_id,
+        title=film.title,
+        normalized_title=norm_title,
+        year=film.year,
+        poster_url=film.poster_url,
+        film_url=film.film_url,
+        source_embed_url=film.source_embed_url,
+        budget_tier=film.budget_tier.value,
+    )
+    session.add(created)
+    await session.flush()
+    return created
+
+
+async def upsert_canonical_person(
+    session: AsyncSession,
+    name: str,
+    tmdb_person_id: int | None,
+    profile_url: str | None,
+) -> Person:
+    """Return an existing canonical Person (by tmdb_person_id or normalized name) or create one."""
+    clean_name = name.strip()
+    norm_name = normalize_name(clean_name)
+    existing: Person | None = None
+
+    if tmdb_person_id is not None:
+        existing = (
+            await session.execute(select(Person).where(Person.tmdb_person_id == tmdb_person_id))
+        ).scalar_one_or_none()
+
+    if existing is None and tmdb_person_id is None:
+        existing = (
+            await session.execute(
+                select(Person).where(
+                    Person.tmdb_person_id.is_(None),
+                    Person.normalized_name == norm_name,
+                )
+            )
+        ).scalar_one_or_none()
+
+    if existing is not None:
+        if profile_url:
+            existing.profile_url = profile_url
+        await session.flush()
+        return existing
+
+    created = Person(
+        tmdb_person_id=tmdb_person_id,
+        name=clean_name,
+        normalized_name=norm_name,
+        profile_url=profile_url,
+    )
+    session.add(created)
+    await session.flush()
+    return created
+
+
+async def upsert_film_credits(
+    session: AsyncSession,
+    film_id: str,
+    credits: Sequence[CreditInput],
+) -> list[FilmCredit]:
+    """Attach canonical crew and cast credits to a Film without creating duplicate rows."""
+    saved: list[FilmCredit] = []
+    for credit in credits:
+        person = await upsert_canonical_person(
+            session,
+            name=credit.name,
+            tmdb_person_id=credit.tmdb_person_id,
+            profile_url=credit.profile_url,
+        )
+        character = credit.character_name.strip() if credit.character_name else None
+        existing = (
+            await session.execute(
+                select(FilmCredit).where(
+                    FilmCredit.film_id == film_id,
+                    FilmCredit.person_id == person.id,
+                    FilmCredit.role == credit.role.value,
+                    func.coalesce(FilmCredit.character_name, "") == (character or ""),
+                )
+            )
+        ).scalar_one_or_none()
+
+        if existing is not None:
+            saved.append(existing)
+            continue
+
+        row = FilmCredit(
+            film_id=film_id,
+            person_id=person.id,
+            role=credit.role.value,
+            character_name=character,
+        )
+        session.add(row)
+        await session.flush()
+        saved.append(row)
+
+    return saved
+
+
+async def create_scene_note(
+    session: AsyncSession,
+    *,
+    film_id: str,
+    draft: DraftNotePayload,
+    raw_transcript: str,
+    source_type: SourceType,
+    source_url: str | None,
+    media: Sequence[MediaItem],
+    status: NoteStatus = NoteStatus.DRAFT,
+) -> SceneNote:
+    """Persist a new Scene Note draft with a unique URL slug."""
+    slug = await _generate_unique_slug(session, draft.title)
+    note = SceneNote(
+        slug=slug,
+        film_id=film_id,
+        title=draft.title,
+        department=draft.department.value,
+        problem=draft.problem,
+        failed_attempt=draft.failed_attempt,
+        fix=draft.fix,
+        lesson=draft.lesson,
+        tags=[tag.strip().lower() for tag in draft.tags if tag.strip()],
+        quotes_json=[quote.model_dump() for quote in draft.quotes],
+        media_json=[item.model_dump() for item in media],
+        raw_transcript=raw_transcript,
+        source_type=source_type.value,
+        source_url=source_url,
+        status=status.value,
+    )
+    session.add(note)
+    await session.flush()
+    return note
+
+
+async def publish_scene_note(
+    session: AsyncSession,
+    *,
+    note_id: str,
+    approved_payload: DraftNotePayload,
+    chunks: Sequence[Mapping[str, Any]],
+) -> SceneNote:
+    """Approve a Scene Note and atomically replace its derived search index rows."""
+    note = await session.get(SceneNote, note_id)
+    if note is None:
+        raise ValueError(f"Scene Note {note_id!r} was not found.")
+
+    note.title = approved_payload.title
+    note.department = approved_payload.department.value
+    note.problem = approved_payload.problem
+    note.failed_attempt = approved_payload.failed_attempt
+    note.fix = approved_payload.fix
+    note.lesson = approved_payload.lesson
+    note.tags = [tag.strip().lower() for tag in approved_payload.tags if tag.strip()]
+    note.quotes_json = [quote.model_dump() for quote in approved_payload.quotes]
+    note.status = NoteStatus.PUBLISHED.value
+    note.published_at = utc_now()
+
+    await session.execute(
+        delete(NoteSearchIndex).where(NoteSearchIndex.scene_note_id == note.id)
+    )
+
+    bind = session.get_bind()
+    is_postgres = bind is not None and bind.dialect.name == "postgresql"
+
+    for chunk in chunks:
+        content = str(chunk["content"])
+        index_row = NoteSearchIndex(
+            scene_note_id=note.id,
+            chunk_kind=str(chunk["chunk_kind"]),
+            content=content,
+            start_ms=chunk.get("start_ms"),
+            tsv=func.to_tsvector("english", content) if is_postgres else content,
+            embedding=chunk.get("embedding"),
+        )
+        session.add(index_row)
+
+    await session.flush()
+    return note
+
+
+async def list_published_notes(
+    session: AsyncSession,
+    *,
+    department: Department | None = None,
+    budget_tier: BudgetTier | None = None,
+    limit: int = 50,
+) -> list[SceneNote]:
+    """List published Scene Notes ordered newest first."""
+    stmt = (
+        select(SceneNote)
+        .join(Film, SceneNote.film_id == Film.id)
+        .where(SceneNote.status == NoteStatus.PUBLISHED.value)
+    )
+    if department is not None:
+        stmt = stmt.where(SceneNote.department == department.value)
+    if budget_tier is not None:
+        stmt = stmt.where(Film.budget_tier == budget_tier.value)
+
+    stmt = stmt.order_by(SceneNote.published_at.desc(), SceneNote.created_at.desc()).limit(limit)
+    rows = (await session.execute(stmt)).scalars().all()
+    return list(rows)
+
+
+async def get_note_by_slug(session: AsyncSession, slug: str) -> SceneNote | None:
+    """Fetch a single Scene Note by its unique slug."""
+    return (
+        await session.execute(select(SceneNote).where(SceneNote.slug == slug))
+    ).scalar_one_or_none()
