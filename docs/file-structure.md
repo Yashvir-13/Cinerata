@@ -19,8 +19,8 @@ Short map of the SceneNotes repository.
 
 - `app/main.py` — FastAPI app entry point, CORS, and error handling.
 - `app/config.py` — Typed settings loaded from environment variables.
-- `app/domain/` — Shared enums, Pydantic schemas, and timestamp helpers (`mm:ss`).
-- `app/db/` — SQLAlchemy models, Postgres session setup, and canonical repositories (films, people, credits, notes, search index).
+- `app/domain/` — Shared `enums/` (one file per enum), `schemas/` (one file per entity/group), and `timestamps.py` (`mm:ss`).
+- `app/db/` — SQLAlchemy `models/` (one file per table), Postgres session setup, and canonical repositories (films, people, credits, notes, search index).
 - `app/services/` — Narrow provider interfaces and integrations: TMDB lookup, Supabase Storage presigned uploads, cloud transcription, Gemini drafting, deterministic quote verification, and hybrid search (full-text + vector + RRF + optional reranker).
 - `app/pipeline/` — 4-step LangGraph intake workflow (`ingest_source` -> `draft_note` -> `verify_quotes` -> `human_review`).
 - `app/api/routes/` — REST routes (`lookup`, `uploads`, `notes`, `search`).

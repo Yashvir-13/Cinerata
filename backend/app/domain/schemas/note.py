@@ -1,0 +1,67 @@
+"""Scene Note draft, submission, and reader response schemas."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.domain.enums.budget_tier import BudgetTier
+from app.domain.enums.department import Department
+from app.domain.enums.note_status import NoteStatus
+from app.domain.enums.source_type import SourceType
+from app.domain.schemas.common import NonEmptyText
+from app.domain.schemas.credit import CreditInput
+from app.domain.schemas.film import FilmInput
+from app.domain.schemas.media import MediaItem
+from app.domain.schemas.quote import QuoteItem
+
+
+class DraftNotePayload(BaseModel):
+    """Structured 4-part Scene Note draft produced before human approval."""
+
+    title: NonEmptyText
+    department: Department
+    problem: NonEmptyText
+    failed_attempt: NonEmptyText
+    fix: NonEmptyText
+    lesson: NonEmptyText
+    tags: list[str] = Field(default_factory=list)
+    quotes: list[QuoteItem] = Field(default_factory=list)
+
+
+class SubmissionRequest(BaseModel):
+    """Payload to start a new Scene Note intake run."""
+
+    film: FilmInput
+    credits: list[CreditInput] = Field(default_factory=list)
+    source_type: SourceType
+    source_url: str | None = None
+    source_text: str | None = None
+    audio_storage_key: str | None = None
+    media: list[MediaItem] = Field(default_factory=list)
+
+
+class NoteDetailOut(BaseModel):
+    """Full Scene Note payload returned to the reader and review views."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    slug: str
+    title: str
+    department: Department
+    problem: str
+    failed_attempt: str
+    fix: str
+    lesson: str
+    tags: list[str]
+    quotes: list[QuoteItem]
+    media: list[MediaItem]
+    source_type: SourceType
+    source_url: str | None = None
+    status: NoteStatus
+    film_title: str
+    film_year: int
+    budget_tier: BudgetTier
+    credits: list[CreditInput]
+    published_at: datetime | None = None
+    created_at: datetime | None = None
