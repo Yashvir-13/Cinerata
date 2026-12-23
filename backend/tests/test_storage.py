@@ -32,6 +32,12 @@ class TestValidatePresignRequest:
             ("memo.wav", "audio/wav", MAX_MEDIA_BYTES, "voice_note"),
             ("memo.m4a", "audio/mp4", 2_000_000, "voice_note"),
             ("memo.webm", "audio/webm", 1_500_000, "voice_note"),
+            # Browser MediaRecorder commonly appends codec parameters to WebM audio.
+            ("memo.webm", "audio/webm; codecs=opus", 1_500_000, "voice_note"),
+            # Mixed case and surrounding spaces should normalize cleanly.
+            ("FRAME.PNG", " Image/PNG ", 4096, "image"),
+            # Double dots inside a normal filename are harmless once slashes are blocked.
+            ("take..01.jpg", "image/jpeg", 2048, "image"),
         ],
     )
     def test_accepts_allowed_types_within_size_limits(
@@ -94,6 +100,8 @@ class TestValidatePresignRequest:
         [
             "../secret.png",
             "..\\secret.png",
+            "..",
+            ".",
             "folder/../secret.png",
             "folder/secret.png",
             "folder\\secret.png",
@@ -124,6 +132,7 @@ class TestBuildObjectKey:
             ("voice_note", "audio/wav", ".wav"),
             ("voice_note", "audio/mp4", ".m4a"),
             ("voice_note", "audio/webm", ".webm"),
+            ("voice_note", "audio/webm; codecs=opus", ".webm"),
         ],
     )
     def test_generates_safe_uuid_key_matching_mime_extension(
@@ -140,6 +149,10 @@ class TestBuildObjectKey:
         first = build_object_key("image", "image/png")
         second = build_object_key("image", "image/png")
         assert first != second
+
+    def test_rejects_disallowed_mime_type(self) -> None:
+        with pytest.raises(StorageValidationError, match="not supported"):
+            build_object_key("image", "text/html")
 
 
 class TestSupabaseStorageService:
@@ -197,6 +210,7 @@ class TestSupabaseStorageService:
         )
         assert seen_request.headers["apikey"] == "service-secret"
         assert seen_request.headers["Authorization"] == "Bearer service-secret"
+        assert seen_request.headers["x-upsert"] == "false"
         assert signed_url == (
             "https://proj.supabase.co/storage/v1/object/upload/sign/"
             "cinerata-media/image/abc.png?token=signed-tok"
@@ -269,7 +283,11 @@ class TestSupabaseStorageService:
                 await service.presign_put("image/abc.png", "image/png")
 
     async def test_presign_put_raises_unavailable_on_network_error(self) -> None:
+        attempts = 0
+
         def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
             raise httpx.ConnectError("connection reset", request=request)
 
         transport = httpx.MockTransport(handler)
@@ -279,6 +297,124 @@ class TestSupabaseStorageService:
                 service_key="service-secret",
                 bucket="cinerata-media",
                 http_client=http_client,
+                max_retries=2,
             )
             with pytest.raises(StorageUnavailableError, match="temporarily unavailable"):
                 await service.presign_put("image/abc.png", "image/png")
+
+        # 1 initial attempt + 2 bounded retries = 3 total attempts.
+        assert attempts == 3
+
+    async def test_presign_put_retries_on_503_then_succeeds(self) -> None:
+        attempts = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return httpx.Response(503, json={"message": "overloaded"})
+            return httpx.Response(
+                200,
+                json={"url": "/object/upload/sign/cinerata-media/image/abc.png?token=ok"},
+            )
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co",
+                service_key="service-secret",
+                bucket="cinerata-media",
+                http_client=http_client,
+                max_retries=2,
+            )
+            signed_url = await service.presign_put("image/abc.png", "image/png")
+
+        assert attempts == 2
+        assert signed_url.endswith("?token=ok")
+
+    async def test_presign_put_exhausts_retries_on_429(self) -> None:
+        attempts = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            return httpx.Response(429, json={"message": "rate limited"})
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co",
+                service_key="service-secret",
+                bucket="cinerata-media",
+                http_client=http_client,
+                max_retries=2,
+            )
+            with pytest.raises(StorageUnavailableError, match="temporarily unavailable"):
+                await service.presign_put("image/abc.png", "image/png")
+
+        assert attempts == 3
+
+    @pytest.mark.parametrize("status_code", [400, 401, 403, 404])
+    async def test_presign_put_does_not_retry_on_client_errors(self, status_code: int) -> None:
+        attempts = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            return httpx.Response(status_code, json={"message": "rejected"})
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co",
+                service_key="service-secret",
+                bucket="cinerata-media",
+                http_client=http_client,
+                max_retries=2,
+            )
+            with pytest.raises(StorageUnavailableError, match="temporarily unavailable"):
+                await service.presign_put("image/abc.png", "image/png")
+
+        assert attempts == 1
+
+    async def test_presign_put_rejects_non_positive_expiry(self) -> None:
+        service = SupabaseStorageService(
+            supabase_url="https://proj.supabase.co",
+            service_key="service-secret",
+            bucket="cinerata-media",
+        )
+        with pytest.raises(StorageValidationError, match="expiration"):
+            await service.presign_put("image/abc.png", "image/png", expires_s=0)
+
+    async def test_presign_put_raises_unavailable_on_invalid_json(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, content=b"not-json", headers={"content-type": "text/plain"})
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co",
+                service_key="service-secret",
+                bucket="cinerata-media",
+                http_client=http_client,
+            )
+            with pytest.raises(StorageUnavailableError, match="invalid response"):
+                await service.presign_put("image/abc.png", "image/png")
+
+    def test_public_url_raises_not_configured_when_env_missing(self) -> None:
+        service = SupabaseStorageService(
+            supabase_url="",
+            service_key="",
+            bucket="cinerata-media",
+        )
+        with pytest.raises(StorageNotConfiguredError, match="not configured"):
+            service.public_url("image/abc.png")
+
+    def test_public_url_rejects_traversal_key(self) -> None:
+        service = SupabaseStorageService(
+            supabase_url="https://proj.supabase.co",
+            service_key="service-secret",
+            bucket="cinerata-media",
+        )
+        with pytest.raises(StorageValidationError, match="key"):
+            service.public_url("../other/file.png")

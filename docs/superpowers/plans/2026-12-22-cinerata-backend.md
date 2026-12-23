@@ -141,17 +141,17 @@
 - Consumes: `Settings` (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_STORAGE_BUCKET`), `StorageProtocol`.
 - Produces: `validate_presign_request(filename: str, content_type: str, size_bytes: int, purpose: str) -> None`; `SupabaseStorageService.presign_put(key, content_type, expires_s=600) -> str` and `public_url(key) -> str` (implements `StorageProtocol`, so Cloudflare R2 can drop in later without touching routes or frontend).
 
-- [ ] **Step 1: Write failing tests in `backend/tests/test_storage.py`**
+- [x] **Step 1: Write failing tests in `backend/tests/test_storage.py`**
   - Verify allowed image/clip/audio MIME types generate safe UUID-based object keys (no user-supplied path segments).
   - Verify bad uploads *(Review Focus #5)*: reject `image` > `15 MB`, `clip`/`voice_note` > `50 MB`, disallowed MIME (`application/x-msdownload`, `text/html`), and filenames containing `../`.
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
   - Run: `pytest backend/tests/test_storage.py -v`
   - Expected: FAIL.
-- [ ] **Step 3: Implement `storage.py` using Supabase Storage signed upload URL API (`httpx.AsyncClient` injection for clean testing)**
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 3: Implement `storage.py` using Supabase Storage signed upload URL API (`httpx.AsyncClient` injection for clean testing)**
+- [x] **Step 4: Run test to verify pass**
   - Run: `pytest backend/tests/test_storage.py -v`
   - Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - Run: `git add backend/app/services/storage.py backend/tests/test_storage.py; git commit -m "feat(backend): add validated presigned Supabase Storage upload service"`
 
 ---

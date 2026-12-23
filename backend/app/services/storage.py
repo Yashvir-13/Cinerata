@@ -1,6 +1,8 @@
 """Upload validation, safe UUID object keys, and Supabase Storage presigned uploads."""
 
+import asyncio
 from dataclasses import dataclass
+from typing import Self
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -10,6 +12,7 @@ from app.config import Settings
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_MEDIA_BYTES = 50 * 1024 * 1024
+_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 @dataclass(frozen=True)
@@ -76,16 +79,34 @@ def _get_rule(purpose: str) -> tuple[str, _PurposeRule]:
 
 def _validate_filename(filename: str) -> None:
     cleaned = filename.strip()
+    # Reject folder separators, null bytes, and bare "."/".." entries while allowing
+    # harmless double dots inside a real filename such as "take..01.jpg".
     if (
         not cleaned
+        or cleaned in {".", ".."}
         or "\x00" in filename
         or "/" in filename
         or "\\" in filename
-        or ".." in filename
     ):
         raise StorageValidationError(
-            "Invalid filename. Remove folders, slashes, or '..' path segments."
+            "Invalid filename. Remove folders, slashes, or '.'/'..' path segments."
         )
+
+
+def _normalize_mime(content_type: str) -> str:
+    # Browser MediaRecorder often appends codec details (e.g. "audio/webm; codecs=opus").
+    # Keep only the base MIME type before checking our allowlist.
+    return content_type.split(";", 1)[0].strip().lower()
+
+
+def _resolve_mime(purpose: str, content_type: str) -> tuple[str, _PurposeRule, str]:
+    clean_purpose, rule = _get_rule(purpose)
+    ext = rule.mime_to_ext.get(_normalize_mime(content_type))
+    if ext is None:
+        raise StorageValidationError(
+            f"File type '{content_type}' is not supported for this upload."
+        )
+    return clean_purpose, rule, ext
 
 
 def _validate_object_key(key: str) -> str:
@@ -110,14 +131,8 @@ def validate_presign_request(
     purpose: str,
 ) -> None:
     """Validate upload metadata before issuing a presigned upload URL."""
-    _, rule = _get_rule(purpose)
+    _, rule, _ = _resolve_mime(purpose, content_type)
     _validate_filename(filename)
-
-    clean_mime = content_type.strip().lower()
-    if clean_mime not in rule.mime_to_ext:
-        raise StorageValidationError(
-            f"File type '{content_type}' is not supported for this upload."
-        )
 
     if size_bytes <= 0:
         raise StorageValidationError("File must not be empty.")
@@ -130,13 +145,7 @@ def validate_presign_request(
 
 def build_object_key(purpose: str, content_type: str) -> str:
     """Generate a UUID-based object key using only the validated purpose and MIME extension."""
-    clean_purpose, rule = _get_rule(purpose)
-    clean_mime = content_type.strip().lower()
-    ext = rule.mime_to_ext.get(clean_mime)
-    if ext is None:
-        raise StorageValidationError(
-            f"File type '{content_type}' is not supported for this upload."
-        )
+    clean_purpose, _, ext = _resolve_mime(purpose, content_type)
     # Never copy user-supplied filenames into storage paths so path tricks and collisions
     # cannot happen even if a client sends something like "still.php.png".
     return f"{clean_purpose}/{uuid4().hex}{ext}"
@@ -152,11 +161,15 @@ class SupabaseStorageService:
         service_key: str,
         bucket: str,
         http_client: httpx.AsyncClient | None = None,
+        max_retries: int = 2,
+        retry_delay_s: float = 0.0,
     ) -> None:
         self._base_url = supabase_url.strip().rstrip("/")
         self._service_key = service_key.strip()
         self._bucket = bucket.strip().strip("/")
         self._http_client = http_client
+        self._max_retries = max_retries
+        self._retry_delay_s = retry_delay_s
 
     @classmethod
     def from_settings(
@@ -164,18 +177,55 @@ class SupabaseStorageService:
         settings: Settings,
         *,
         http_client: httpx.AsyncClient | None = None,
-    ) -> "SupabaseStorageService":
+        max_retries: int = 2,
+        retry_delay_s: float = 0.0,
+    ) -> Self:
         """Build a storage service from typed application settings."""
         return cls(
             supabase_url=settings.supabase_url,
             service_key=settings.supabase_service_key,
             bucket=settings.supabase_storage_bucket,
             http_client=http_client,
+            max_retries=max_retries,
+            retry_delay_s=retry_delay_s,
         )
 
     def _ensure_configured(self) -> None:
         if not self._base_url or not self._service_key or not self._bucket:
             raise StorageNotConfiguredError("Supabase Storage is not configured")
+
+    async def _post_sign(self, sign_url: str, headers: dict[str, str]) -> httpx.Response:
+        last_error: Exception | None = None
+
+        # Bounded retry matches our TMDB client: retry transient rate limits, 5xx outages,
+        # and network drops, but fail immediately on 4xx client errors (like 401/403/404).
+        for attempt in range(self._max_retries + 1):
+            try:
+                if self._http_client is not None:
+                    response = await self._http_client.post(
+                        sign_url, headers=headers, json={}, timeout=5.0
+                    )
+                else:
+                    async with httpx.AsyncClient() as client:
+                        response = await client.post(
+                            sign_url, headers=headers, json={}, timeout=5.0
+                        )
+
+                if response.status_code in _RETRYABLE_STATUS_CODES:
+                    last_error = StorageUnavailableError(
+                        f"Storage returned HTTP {response.status_code}."
+                    )
+                elif response.status_code >= 400:
+                    raise StorageUnavailableError("Storage service is temporarily unavailable")
+                else:
+                    return response
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_error = exc
+
+            if attempt < self._max_retries and self._retry_delay_s > 0:
+                await asyncio.sleep(self._retry_delay_s * (attempt + 1))
+
+        raise StorageUnavailableError("Storage service is temporarily unavailable") from last_error
 
     async def presign_put(self, key: str, content_type: str, expires_s: int = 600) -> str:
         """Create a one-time signed upload URL for the validated object key.
@@ -200,21 +250,7 @@ class SupabaseStorageService:
             "x-upsert": "false",
         }
 
-        try:
-            if self._http_client is not None:
-                response = await self._http_client.post(
-                    sign_url, headers=headers, json={}, timeout=5.0
-                )
-            else:
-                async with httpx.AsyncClient() as client:
-                    response = await client.post(
-                        sign_url, headers=headers, json={}, timeout=5.0
-                    )
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise StorageUnavailableError("Storage service is temporarily unavailable") from exc
-
-        if response.status_code >= 400:
-            raise StorageUnavailableError("Storage service is temporarily unavailable")
+        response = await self._post_sign(sign_url, headers)
 
         try:
             payload = response.json()
