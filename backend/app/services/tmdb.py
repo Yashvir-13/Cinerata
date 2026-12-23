@@ -17,27 +17,70 @@ _TMDB_BASE_URL = "https://api.themoviedb.org/3"
 _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
-# Maps common TMDB crew job titles into SceneNotes' simplified CreditRole values.
+# Maps common TMDB crew job titles into SceneNotes' filterable CreditRole buckets.
+# The exact TMDB string is always kept separately in `job_title` so credits never lose detail.
 _JOB_TO_ROLE: dict[str, CreditRole] = {
     "director": CreditRole.DIRECTOR,
+    "co-director": CreditRole.DIRECTOR,
+    "assistant director": CreditRole.DIRECTOR,
+    "first assistant director": CreditRole.DIRECTOR,
+    "screenplay": CreditRole.WRITER,
+    "writer": CreditRole.WRITER,
+    "story": CreditRole.WRITER,
+    "dialogue": CreditRole.WRITER,
+    "producer": CreditRole.PRODUCER,
+    "executive producer": CreditRole.PRODUCER,
+    "line producer": CreditRole.PRODUCER,
+    "co-producer": CreditRole.PRODUCER,
     "director of photography": CreditRole.CINEMATOGRAPHER,
     "cinematographer": CreditRole.CINEMATOGRAPHER,
+    "gaffer": CreditRole.LIGHTING,
+    "key grip": CreditRole.LIGHTING,
+    "best boy electric": CreditRole.LIGHTING,
+    "lighting technician": CreditRole.LIGHTING,
+    "camera operator": CreditRole.CAMERA,
+    "focus puller": CreditRole.CAMERA,
+    "first assistant camera": CreditRole.CAMERA,
+    "steadicam operator": CreditRole.CAMERA,
     "editor": CreditRole.EDITOR,
     "film editor": CreditRole.EDITOR,
+    "assistant editor": CreditRole.EDITOR,
+    "colorist": CreditRole.COLORIST,
+    "digital intermediate colorist": CreditRole.COLORIST,
     "sound": CreditRole.SOUND,
     "sound designer": CreditRole.SOUND,
     "supervising sound editor": CreditRole.SOUND,
     "production sound mixer": CreditRole.SOUND,
     "sound mixer": CreditRole.SOUND,
+    "re-recording mixer": CreditRole.SOUND,
+    "foley artist": CreditRole.SOUND,
+    "boom operator": CreditRole.SOUND,
+    "original music composer": CreditRole.COMPOSER,
+    "composer": CreditRole.COMPOSER,
+    "music supervisor": CreditRole.COMPOSER,
+    "production design": CreditRole.PRODUCTION_DESIGN,
+    "art direction": CreditRole.PRODUCTION_DESIGN,
+    "set decoration": CreditRole.PRODUCTION_DESIGN,
+    "costume design": CreditRole.COSTUME,
+    "costume designer": CreditRole.COSTUME,
+    "makeup artist": CreditRole.COSTUME,
+    "visual effects supervisor": CreditRole.VFX,
+    "visual effects": CreditRole.VFX,
+    "vfx supervisor": CreditRole.VFX,
+    "compositor": CreditRole.VFX,
 }
 
 
 class TmdbUnavailableError(RuntimeError):
-    """Raised when TMDB fails after bounded retries or lacks an API key."""
+    """Raised when TMDB fails after bounded retries or returns a fatal HTTP error."""
+
+
+class TmdbNotConfiguredError(TmdbUnavailableError):
+    """Raised when TMDB_API_KEY is missing so callers can show a clear message."""
 
 
 def map_tmdb_job_to_role(job: str) -> CreditRole:
-    """Convert a TMDB crew job label into our canonical CreditRole enum."""
+    """Convert a TMDB crew job label into our canonical CreditRole bucket."""
     return _JOB_TO_ROLE.get(job.strip().lower(), CreditRole.OTHER)
 
 
@@ -88,7 +131,7 @@ class TmdbLookupClient:
 
     async def _get_json(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
         if not self._api_key:
-            raise TmdbUnavailableError("TMDB API key not configured.")
+            raise TmdbNotConfiguredError("TMDB API key not configured")
 
         query_params = {"api_key": self._api_key}
         if params:
@@ -97,7 +140,8 @@ class TmdbLookupClient:
         url = f"{_TMDB_BASE_URL}{path}"
         last_error: Exception | None = None
 
-        # Bounded retry: try once + up to `max_retries` times on 429/5xx or network errors.
+        # Bounded retry: only retry transient failures (429, 5xx, timeouts, network drops).
+        # Client errors like 401 (bad key) or 404 (unknown ID) fail right away without retrying.
         for attempt in range(self._max_retries + 1):
             try:
                 if self._http_client is not None:
@@ -108,11 +152,12 @@ class TmdbLookupClient:
 
                 if response.status_code in _RETRYABLE_STATUS_CODES:
                     last_error = TmdbUnavailableError(f"TMDB returned HTTP {response.status_code}.")
+                elif response.status_code >= 400:
+                    raise TmdbUnavailableError(f"TMDB returned HTTP {response.status_code}.")
                 else:
-                    response.raise_for_status()
                     payload: dict[str, Any] = response.json()
                     return payload
-            except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as exc:
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_error = exc
 
             if attempt < self._max_retries and self._retry_delay_s > 0:
@@ -185,19 +230,19 @@ class TmdbLookupClient:
                     "tmdb_person_id": member.get("id"),
                     "name": member.get("name") or "",
                     "role": map_tmdb_job_to_role(job).value,
-                    "job": job,
+                    "job_title": job or None,
                     "character_name": None,
                     "profile_url": _image_url(member.get("profile_path"), "w185"),
                 }
             )
 
-        for member in payload.get("cast", [])[:15]:
+        for member in payload.get("cast", [])[:25]:
             items.append(
                 {
                     "tmdb_person_id": member.get("id"),
                     "name": member.get("name") or "",
                     "role": CreditRole.CAST.value,
-                    "job": "Cast",
+                    "job_title": "Cast",
                     "character_name": member.get("character"),
                     "profile_url": _image_url(member.get("profile_path"), "w185"),
                 }
@@ -218,13 +263,18 @@ class MergedLookupService:
         if not clean:
             return {"items": [], "source_warning": None}
 
-        # Search local DB first so unlisted indie films and already-curated films appear at the top.
+        # Guard against punctuation-only queries (e.g. "!!!") where normalize_name returns "".
+        # Without this check, SQL `.contains("")` would return every row in Postgres.
         norm_q = normalize_name(clean)
         local_rows = (
-            await session.execute(
-                select(Film).where(Film.normalized_title.contains(norm_q)).limit(10)
-            )
-        ).scalars().all()
+            (
+                await session.execute(
+                    select(Film).where(Film.normalized_title.contains(norm_q)).limit(10)
+                )
+            ).scalars().all()
+            if norm_q
+            else []
+        )
 
         items: list[dict[str, Any]] = [
             {
@@ -249,6 +299,8 @@ class MergedLookupService:
                 if tmdb_id is not None and tmdb_id in seen_tmdb_ids:
                     continue
                 items.append(remote)
+        except TmdbNotConfiguredError:
+            source_warning = "TMDB API key not configured"
         except TmdbUnavailableError:
             # AP graceful degradation: never break the Submit form when TMDB is rate-limited/down.
             source_warning = "TMDB temporarily unavailable"
@@ -262,10 +314,14 @@ class MergedLookupService:
 
         norm_q = normalize_name(clean)
         local_rows = (
-            await session.execute(
-                select(Person).where(Person.normalized_name.contains(norm_q)).limit(10)
-            )
-        ).scalars().all()
+            (
+                await session.execute(
+                    select(Person).where(Person.normalized_name.contains(norm_q)).limit(10)
+                )
+            ).scalars().all()
+            if norm_q
+            else []
+        )
 
         items: list[dict[str, Any]] = [
             {
@@ -289,6 +345,8 @@ class MergedLookupService:
                 if tmdb_person_id is not None and tmdb_person_id in seen_tmdb_ids:
                     continue
                 items.append(remote)
+        except TmdbNotConfiguredError:
+            source_warning = "TMDB API key not configured"
         except TmdbUnavailableError:
             source_warning = "TMDB temporarily unavailable"
 
@@ -298,5 +356,7 @@ class MergedLookupService:
         try:
             items = await self._tmdb.get_film_credits(tmdb_id)
             return {"items": items, "source_warning": None}
+        except TmdbNotConfiguredError:
+            return {"items": [], "source_warning": "TMDB API key not configured"}
         except TmdbUnavailableError:
             return {"items": [], "source_warning": "TMDB temporarily unavailable"}

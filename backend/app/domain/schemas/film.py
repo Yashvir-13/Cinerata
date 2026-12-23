@@ -10,7 +10,8 @@ class FilmInput(BaseModel):
     """Canonical Film reference (TMDB-backed or unlisted indie entry)."""
 
     title: NonEmptyText
-    year: int = Field(ge=1888, le=2100)
+    # Nullable because TMDB occasionally returns upcoming or indie films without a release_date.
+    year: int | None = Field(default=None, ge=1888, le=2100)
     tmdb_id: int | None = Field(default=None, ge=1)
     poster_url: str | None = None
     film_url: str | None = None

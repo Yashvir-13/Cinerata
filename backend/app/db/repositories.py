@@ -62,12 +62,13 @@ async def upsert_canonical_film(session: AsyncSession, film: FilmInput) -> Film:
         ).scalar_one_or_none()
 
     if existing is None:
+        year_clause = Film.year.is_(None) if film.year is None else Film.year == film.year
         existing = (
             await session.execute(
                 select(Film).where(
                     Film.tmdb_id.is_(None),
                     Film.normalized_title == norm_title,
-                    Film.year == film.year,
+                    year_clause,
                 )
             )
         ).scalar_one_or_none()
@@ -159,12 +160,16 @@ async def upsert_film_credits(
             profile_url=credit.profile_url,
         )
         character = credit.character_name.strip() if credit.character_name else None
+        job_title = credit.job_title.strip() if credit.job_title else None
+        # Match on job_title too so one person holding two roles in the same bucket
+        # (e.g. Gaffer + Best Boy Electric) keeps both real credits.
         existing = (
             await session.execute(
                 select(FilmCredit).where(
                     FilmCredit.film_id == film_id,
                     FilmCredit.person_id == person.id,
                     FilmCredit.role == credit.role.value,
+                    func.coalesce(FilmCredit.job_title, "") == (job_title or ""),
                     func.coalesce(FilmCredit.character_name, "") == (character or ""),
                 )
             )
@@ -178,6 +183,7 @@ async def upsert_film_credits(
             film_id=film_id,
             person_id=person.id,
             role=credit.role.value,
+            job_title=job_title,
             character_name=character,
         )
         session.add(row)

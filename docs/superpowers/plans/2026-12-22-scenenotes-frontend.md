@@ -87,7 +87,7 @@
 
 **Interfaces:**
 - Consumes: `api.listNotes`, `api.searchNotes`, `SiteHeader`, `SiteFooter`.
-- Produces: `/` with sharp `0px` search bar (`Search a problem, e.g. "dialogue echoes in an empty room"`), borderless Eyecannndy-style uppercase mono filter strip (`ALL`, `DIRECTING`, `EDITING`, `SOUND`, `LIGHTING`, `CAMERA`, `BUDGET` + budget filter), `EDITORIAL` / `LIST` / `CONTACT SHEET` view toggle, asymmetric **1-up featured lead** + **2-up hairline-divided entries** (zero card boxes/drop shadows), subtle skeleton loading state, and honest empty state *(Review Focus #4: `"No matching scene notes yet."` + link to `/submit`)*.
+- Produces: `/` with sharp `0px` search bar (`Search a problem, e.g. "dialogue echoes in an empty room"`), borderless Eyecannndy-style uppercase mono filter strip (`ALL` plus **only departments that have >= 1 published Scene Note** — never show empty filter tabs! — and budget filter), `EDITORIAL` / `LIST` / `CONTACT SHEET` view toggle, asymmetric **1-up featured lead** + **2-up hairline-divided entries** (zero card boxes/drop shadows), subtle skeleton loading state, and honest empty state *(Review Focus #4: `"No matching scene notes yet."` + link to `/submit`)*.
 
 - [ ] **Step 1: Retrieve Modern Web Guidance for layout & transitions**
   - Run: `npx.cmd -y modern-web-guidance@latest retrieve "css-layout,responsive-design,dynamic-sort"`

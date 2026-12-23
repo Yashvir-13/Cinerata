@@ -137,8 +137,10 @@ class TestCanonicalUpserts:
             FilmInput(title="Harbor Line", year=2024, budget_tier=BudgetTier.LOW),
         )
         credits = [
-            CreditInput(name="Priya Nair", role=CreditRole.DIRECTOR),
-            CreditInput(name="Priya Nair", role=CreditRole.DIRECTOR),
+            CreditInput(name="Priya Nair", role=CreditRole.DIRECTOR, job_title="Director"),
+            CreditInput(name="Priya Nair", role=CreditRole.DIRECTOR, job_title="Director"),
+            CreditInput(name="Anil Rao", role=CreditRole.LIGHTING, job_title="Gaffer"),
+            CreditInput(name="Anil Rao", role=CreditRole.LIGHTING, job_title="Best Boy Electric"),
             CreditInput(name="Sam Lee", role=CreditRole.CAST, character_name="Mina"),
             CreditInput(name="Sam Lee", role=CreditRole.CAST, character_name="Mina"),
         ]
@@ -148,7 +150,11 @@ class TestCanonicalUpserts:
         rows = (
             await db_session.execute(select(FilmCredit).where(FilmCredit.film_id == film.id))
         ).scalars().all()
-        assert len(rows) == 2
+        assert len(rows) == 4
+        assert {r.job_title for r in rows if r.role == CreditRole.LIGHTING.value} == {
+            "Gaffer",
+            "Best Boy Electric",
+        }
 
 
 class TestSceneNoteLifecycle:

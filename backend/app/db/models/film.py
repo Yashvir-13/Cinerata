@@ -28,7 +28,8 @@ class Film(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     # Lowercased, punctuation-stripped title used to catch duplicate unlisted films.
     normalized_title: Mapped[str] = mapped_column(Text, nullable=False, index=True)
-    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Nullable because TMDB sometimes returns titles with no release_date.
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     poster_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     film_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_embed_url: Mapped[str | None] = mapped_column(Text, nullable=True)

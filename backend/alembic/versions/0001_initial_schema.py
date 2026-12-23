@@ -28,7 +28,7 @@ def upgrade() -> None:
         sa.Column("tmdb_id", sa.Integer(), nullable=True, unique=True),
         sa.Column("title", sa.Text(), nullable=False),
         sa.Column("normalized_title", sa.Text(), nullable=False),
-        sa.Column("year", sa.Integer(), nullable=False),
+        sa.Column("year", sa.Integer(), nullable=True),
         sa.Column("poster_url", sa.Text(), nullable=True),
         sa.Column("film_url", sa.Text(), nullable=True),
         sa.Column("source_embed_url", sa.Text(), nullable=True),
@@ -46,11 +46,11 @@ def upgrade() -> None:
     )
     op.create_index("ix_films_normalized_title", "films", ["normalized_title"])
     op.create_index("ix_films_normalized_title_year", "films", ["normalized_title", "year"])
-    # Partial unique index: only applies to unlisted indie films (where tmdb_id is NULL)
-    # so the same film cannot be inserted twice with slightly different casing or spaces.
+    # Partial unique index: only applies to unlisted indie films (where tmdb_id is NULL).
+    # COALESCE(year, 0) ensures two undated entries with the same title still deduplicate.
     op.execute(
         "CREATE UNIQUE INDEX uq_films_unlisted_title_year "
-        "ON films (normalized_title, year) WHERE tmdb_id IS NULL"
+        "ON films (normalized_title, COALESCE(year, 0)) WHERE tmdb_id IS NULL"
     )
 
     op.create_table(
@@ -90,6 +90,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("role", sa.Text(), nullable=False),
+        sa.Column("job_title", sa.Text(), nullable=True),
         sa.Column("character_name", sa.Text(), nullable=True),
         sa.Column(
             "created_at",
@@ -98,17 +99,23 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
         ),
         sa.CheckConstraint(
-            "role IN ('director', 'editor', 'cinematographer', 'sound', 'cast', 'other')",
+            "role IN ("
+            "'director', 'writer', 'producer', 'cinematographer', 'lighting', 'camera', "
+            "'editor', 'colorist', 'sound', 'composer', 'production_design', 'costume', "
+            "'vfx', 'cast', 'other'"
+            ")",
             name="role_valid",
         ),
     )
     op.create_index("ix_film_credits_film_id", "film_credits", ["film_id"])
     op.create_index("ix_film_credits_person_id", "film_credits", ["person_id"])
-    # COALESCE treats NULL character_name as '' because Postgres normally considers NULL != NULL,
-    # which would otherwise allow duplicate crew rows on re-import.
+    # COALESCE treats NULL job_title / character_name as '' because Postgres considers
+    # NULL != NULL, which would otherwise allow duplicate credit rows on re-import.
     op.execute(
         "CREATE UNIQUE INDEX uq_film_credits_canonical "
-        "ON film_credits (film_id, person_id, role, COALESCE(character_name, ''))"
+        "ON film_credits ("
+        "film_id, person_id, role, COALESCE(job_title, ''), COALESCE(character_name, '')"
+        ")"
     )
 
     op.create_table(
@@ -142,7 +149,11 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
         ),
         sa.CheckConstraint(
-            "department IN ('directing', 'editing', 'sound', 'lighting', 'camera', 'budget')",
+            "department IN ("
+            "'directing', 'writing', 'production', 'camera', 'lighting', "
+            "'production_design', 'costume', 'editing', 'color', 'sound', "
+            "'music', 'vfx', 'budget'"
+            ")",
             name="department_valid",
         ),
         sa.CheckConstraint(

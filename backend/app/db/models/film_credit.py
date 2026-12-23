@@ -36,7 +36,10 @@ class FilmCredit(Base):
         nullable=False,
         index=True,
     )
+    # Grouping bucket for filters (e.g. "lighting", "cinematographer").
     role: Mapped[str] = mapped_column(Text, nullable=False)
+    # Exact credit shown on screen (e.g. "Gaffer", "Director of Photography").
+    job_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     character_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

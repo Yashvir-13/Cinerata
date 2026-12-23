@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.enums.budget_tier import BudgetTier
 from app.domain.enums.department import Department
@@ -39,6 +39,21 @@ class SubmissionRequest(BaseModel):
     audio_storage_key: str | None = None
     media: list[MediaItem] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _validate_matching_source(self) -> "SubmissionRequest":
+        # Catch missing inputs right at the API boundary before starting any workflow run.
+        if self.source_type == SourceType.URL and not (self.source_url and self.source_url.strip()):
+            raise ValueError("A source link is required when source_type is 'url'.")
+        if self.source_type == SourceType.TEXT and not (
+            self.source_text and self.source_text.strip()
+        ):
+            raise ValueError("Transcript text is required when source_type is 'text'.")
+        if self.source_type == SourceType.AUDIO and not (
+            self.audio_storage_key and self.audio_storage_key.strip()
+        ):
+            raise ValueError("An uploaded audio file is required when source_type is 'audio'.")
+        return self
+
 
 class NoteDetailOut(BaseModel):
     """Full Scene Note payload returned to the reader and review views."""
@@ -60,7 +75,7 @@ class NoteDetailOut(BaseModel):
     source_url: str | None = None
     status: NoteStatus
     film_title: str
-    film_year: int
+    film_year: int | None = None
     budget_tier: BudgetTier
     credits: list[CreditInput]
     published_at: datetime | None = None

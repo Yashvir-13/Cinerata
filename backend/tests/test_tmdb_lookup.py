@@ -13,6 +13,7 @@ from app.domain.schemas import FilmInput
 from app.services.tmdb import (
     MergedLookupService,
     TmdbLookupClient,
+    TmdbNotConfiguredError,
     TmdbUnavailableError,
     map_tmdb_job_to_role,
 )
@@ -42,7 +43,17 @@ class TestJobMapping:
             ("Sound", CreditRole.SOUND),
             ("Supervising Sound Editor", CreditRole.SOUND),
             ("Production Sound Mixer", CreditRole.SOUND),
-            ("Gaffer", CreditRole.OTHER),
+            ("Gaffer", CreditRole.LIGHTING),
+            ("Key Grip", CreditRole.LIGHTING),
+            ("Screenplay", CreditRole.WRITER),
+            ("Producer", CreditRole.PRODUCER),
+            ("Colorist", CreditRole.COLORIST),
+            ("Original Music Composer", CreditRole.COMPOSER),
+            ("Production Design", CreditRole.PRODUCTION_DESIGN),
+            ("Costume Design", CreditRole.COSTUME),
+            ("Visual Effects Supervisor", CreditRole.VFX),
+            ("Focus Puller", CreditRole.CAMERA),
+            ("Craft Service", CreditRole.OTHER),
         ],
     )
     def test_map_tmdb_job_to_role(self, job: str, expected: CreditRole) -> None:
@@ -126,6 +137,31 @@ class TestTmdbClient:
 
         # 1 initial attempt + 2 retries = 3 total HTTP requests
         assert attempts == 3
+
+    async def test_does_not_retry_on_401_or_404(self) -> None:
+        attempts = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            return httpx.Response(404, json={"status_message": "not found"})
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            client = TmdbLookupClient(
+                api_key="test-key",
+                http_client=http_client,
+                max_retries=2,
+            )
+            with pytest.raises(TmdbUnavailableError):
+                await client.get_film_credits(999999)
+
+        assert attempts == 1
+
+    async def test_raises_not_configured_when_api_key_missing(self) -> None:
+        client = TmdbLookupClient(api_key="")
+        with pytest.raises(TmdbNotConfiguredError):
+            await client.search_films("Harbor")
 
     async def test_get_film_credits_maps_crew_and_cast(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -243,3 +279,22 @@ class TestMergedLookupService:
         assert people["source_warning"] == "TMDB temporarily unavailable"
         assert films["items"][0]["title"] == "Harbor Line"
         assert people["items"][0]["name"] == "Priya Nair"
+
+    async def test_punctuation_only_query_does_not_match_every_local_row(
+        self, db_session: AsyncSession
+    ) -> None:
+        await upsert_canonical_film(
+            db_session,
+            FilmInput(title="Harbor Line", year=2024, budget_tier=BudgetTier.LOW),
+        )
+        await upsert_canonical_person(db_session, "Priya Nair", None, None)
+        await db_session.commit()
+
+        service = MergedLookupService(TmdbLookupClient(api_key=""))
+        films = await service.search_films(db_session, "!!!")
+        people = await service.search_people(db_session, "...")
+
+        assert films["items"] == []
+        assert people["items"] == []
+        assert films["source_warning"] == "TMDB API key not configured"
+        assert people["source_warning"] == "TMDB API key not configured"

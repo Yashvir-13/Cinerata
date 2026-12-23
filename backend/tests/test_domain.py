@@ -31,10 +31,17 @@ class TestEnums:
     def test_department_values(self) -> None:
         assert {d.value for d in Department} == {
             "directing",
-            "editing",
-            "sound",
-            "lighting",
+            "writing",
+            "production",
             "camera",
+            "lighting",
+            "production_design",
+            "costume",
+            "editing",
+            "color",
+            "sound",
+            "music",
+            "vfx",
             "budget",
         }
 
@@ -44,9 +51,18 @@ class TestEnums:
     def test_credit_role_values(self) -> None:
         assert {r.value for r in CreditRole} == {
             "director",
-            "editor",
+            "writer",
+            "producer",
             "cinematographer",
+            "lighting",
+            "camera",
+            "editor",
+            "colorist",
             "sound",
+            "composer",
+            "production_design",
+            "costume",
+            "vfx",
             "cast",
             "other",
         }
@@ -172,6 +188,42 @@ class TestSchemas:
         )
         resp = SearchResponse(query="night scene one lamp", results=[item], message=None)
         assert resp.results[0].start_ms == 134_000
+
+    def test_film_input_allows_missing_year_for_tmdb_entries(self) -> None:
+        film = FilmInput(title="Untitled Indie Short", year=None, tmdb_id=4242)
+        assert film.year is None
+
+    def test_credit_input_preserves_exact_job_title(self) -> None:
+        credit = CreditInput(
+            name="Roger Deakins",
+            role=CreditRole.CINEMATOGRAPHER,
+            job_title="Director of Photography",
+        )
+        assert credit.job_title == "Director of Photography"
+
+    @pytest.mark.parametrize(
+        ("source_type", "source_url", "source_text", "audio_storage_key"),
+        [
+            (SourceType.URL, None, None, None),
+            (SourceType.TEXT, None, "   ", None),
+            (SourceType.AUDIO, None, None, None),
+        ],
+    )
+    def test_submission_request_requires_matching_source_payload(
+        self,
+        source_type: SourceType,
+        source_url: str | None,
+        source_text: str | None,
+        audio_storage_key: str | None,
+    ) -> None:
+        with pytest.raises(ValidationError):
+            SubmissionRequest(
+                film=FilmInput(title="Harbor Line", year=2024),
+                source_type=source_type,
+                source_url=source_url,
+                source_text=source_text,
+                audio_storage_key=audio_storage_key,
+            )
 
 
 class TestConfig:

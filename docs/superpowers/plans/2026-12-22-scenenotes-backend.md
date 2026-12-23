@@ -204,7 +204,7 @@
 - [ ] **Step 2: Run test to verify failure**
   - Run: `pytest backend/tests/test_search.py -v`
   - Expected: FAIL.
-- [ ] **Step 3: Implement `search.py` with Postgres `plainto_tsquery` + `pgvector` `<=>` cosine distance + optional reranker step (plus clean Python cosine fallback for SQLite unit tests)**
+- [ ] **Step 3: Implement `search.py` with Postgres `plainto_tsquery` + `pgvector` `<=>` cosine distance + optional reranker step (plus clean Python cosine fallback for SQLite unit tests). Note: pass `output_dimensionality=768` when calling Gemini `gemini-embedding-001` so vectors match `Vector(768)` in Postgres.**
 - [ ] **Step 4: Run test to verify pass**
   - Run: `pytest backend/tests/test_search.py -v`
   - Expected: PASS.
