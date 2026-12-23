@@ -91,6 +91,8 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 .idea/
+.obsidian/
+docs/architecture/
 
 # =========================
 # Logs & debug
