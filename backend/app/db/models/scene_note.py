@@ -12,6 +12,7 @@ from app.domain.enums.department import Department
 from app.domain.enums.note_status import NoteStatus
 from app.domain.enums.source_type import SourceType
 
+# Plain text + CHECK constraints keep status/department changes simple in future migrations.
 _DEPT_VALUES = ", ".join(f"'{item.value}'" for item in Department)
 _SOURCE_VALUES = ", ".join(f"'{item.value}'" for item in SourceType)
 _STATUS_VALUES = ", ".join(f"'{item.value}'" for item in NoteStatus)
@@ -42,6 +43,7 @@ class SceneNote(Base):
     failed_attempt: Mapped[str] = mapped_column(Text, nullable=False)
     fix: Mapped[str] = mapped_column(Text, nullable=False)
     lesson: Mapped[str] = mapped_column(Text, nullable=False)
+    # Tags, quotes, and media stay inside the note row so reads/approvals happen atomically.
     tags: Mapped[list[str]] = mapped_column(StringArrayType, nullable=False, default=list)
     quotes_json: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONBType, nullable=False, default=list
@@ -52,6 +54,7 @@ class SceneNote(Base):
     raw_transcript: Mapped[str] = mapped_column(Text, nullable=False, default="")
     source_type: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Every new note starts as draft until quote checks run and a human clicks Approve & Publish.
     status: Mapped[str] = mapped_column(Text, nullable=False, default=NoteStatus.DRAFT.value)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

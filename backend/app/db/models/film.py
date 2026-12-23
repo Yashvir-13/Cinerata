@@ -9,6 +9,7 @@ from sqlalchemy.types import Uuid
 from app.db.models.base import Base, new_uuid, utc_now
 from app.domain.enums.budget_tier import BudgetTier
 
+# Store allowed values as text + CHECK rule (easier to evolve in migrations than Postgres ENUMs).
 _BUDGET_VALUES = ", ".join(f"'{item.value}'" for item in BudgetTier)
 
 
@@ -22,8 +23,10 @@ class Film(Base):
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_uuid)
+    # External TMDB film ID (unique when present). Null means an unlisted indie film.
     tmdb_id: Mapped[int | None] = mapped_column(Integer, unique=True, nullable=True)
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    # Lowercased, punctuation-stripped title used to catch duplicate unlisted films.
     normalized_title: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     year: Mapped[int] = mapped_column(Integer, nullable=False)
     poster_url: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -37,6 +40,7 @@ class Film(Base):
         server_default=func.now(),
     )
 
+    # String class names avoid circular imports; SQLAlchemy resolves them at runtime.
     credits: Mapped[list["FilmCredit"]] = relationship(  # type: ignore[name-defined]  # noqa: F821
         back_populates="film",
         cascade="all, delete-orphan",

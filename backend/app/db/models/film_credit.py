@@ -9,6 +9,8 @@ from sqlalchemy.types import Uuid
 from app.db.models.base import Base, new_uuid, utc_now
 from app.domain.enums.credit_role import CreditRole
 
+# Junction table for the many-to-many link between films and people.
+# CHECK constraint validates role values using plain text instead of a rigid Postgres ENUM.
 _ROLE_VALUES = ", ".join(f"'{item.value}'" for item in CreditRole)
 
 
@@ -21,6 +23,7 @@ class FilmCredit(Base):
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_uuid)
+    # Postgres does not auto-index foreign keys, so we set index=True for fast joins and deletes.
     film_id: Mapped[str] = mapped_column(
         Uuid(as_uuid=False),
         ForeignKey("films.id", ondelete="CASCADE"),

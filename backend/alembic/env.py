@@ -18,11 +18,13 @@ if config.config_file_name is not None:
 settings = get_settings()
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
+# Import Base from our model barrel so Alembic sees every table for autogenerate/diffs.
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     """Run migrations in offline mode without a live database connection."""
+    # Offline mode prints raw SQL (e.g. `alembic upgrade head --sql`) for review before running.
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
@@ -41,6 +43,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
+    # NullPool avoids holding open idle connections during a one-off migration command.
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

@@ -7,6 +7,7 @@ from sqlalchemy.types import Uuid
 from app.db.models.base import Base, EmbeddingType, TSVectorType, new_uuid
 from app.domain.enums.chunk_kind import ChunkKind
 
+# Plain text + CHECK keeps chunk kinds easy to update without altering a Postgres ENUM type.
 _CHUNK_VALUES = ", ".join(f"'{item.value}'" for item in ChunkKind)
 
 
@@ -27,7 +28,9 @@ class NoteSearchIndex(Base):
     )
     chunk_kind: Mapped[str] = mapped_column(Text, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    # Optional source timestamp (ms) so search hits jump straight to the matching clip moment.
     start_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Full-text keyword vector (`tsvector` on Postgres) and 768-float embedding (`pgvector`).
     tsv: Mapped[str | None] = mapped_column(TSVectorType, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(EmbeddingType, nullable=True)
 

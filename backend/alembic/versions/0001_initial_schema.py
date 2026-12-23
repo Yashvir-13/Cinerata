@@ -19,6 +19,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # Enable pgvector so Postgres supports the VECTOR(768) column and HNSW cosine index.
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
     op.create_table(
@@ -45,6 +46,8 @@ def upgrade() -> None:
     )
     op.create_index("ix_films_normalized_title", "films", ["normalized_title"])
     op.create_index("ix_films_normalized_title_year", "films", ["normalized_title", "year"])
+    # Partial unique index: only applies to unlisted indie films (where tmdb_id is NULL)
+    # so the same film cannot be inserted twice with slightly different casing or spaces.
     op.execute(
         "CREATE UNIQUE INDEX uq_films_unlisted_title_year "
         "ON films (normalized_title, year) WHERE tmdb_id IS NULL"
@@ -65,6 +68,7 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_people_normalized_name", "people", ["normalized_name"])
+    # Partial unique index prevents duplicate unlisted people (TMDB people use tmdb_person_id).
     op.execute(
         "CREATE UNIQUE INDEX uq_people_unlisted_name "
         "ON people (normalized_name) WHERE tmdb_person_id IS NULL"
@@ -100,6 +104,8 @@ def upgrade() -> None:
     )
     op.create_index("ix_film_credits_film_id", "film_credits", ["film_id"])
     op.create_index("ix_film_credits_person_id", "film_credits", ["person_id"])
+    # COALESCE treats NULL character_name as '' because Postgres normally considers NULL != NULL,
+    # which would otherwise allow duplicate crew rows on re-import.
     op.execute(
         "CREATE UNIQUE INDEX uq_film_credits_canonical "
         "ON film_credits (film_id, person_id, role, COALESCE(character_name, ''))"
@@ -150,10 +156,12 @@ def upgrade() -> None:
     )
     op.create_index("ix_scene_notes_film_id", "scene_notes", ["film_id"])
     op.create_index("ix_scene_notes_department_status", "scene_notes", ["department", "status"])
+    # Partial index keeps Browse queries fast by indexing only published notes.
     op.execute(
         "CREATE INDEX ix_scene_notes_published_dept_date "
         "ON scene_notes (department, published_at DESC) WHERE status = 'published'"
     )
+    # GIN index speeds up array containment lookups (e.g. tags @> '{one-lamp}').
     op.execute("CREATE INDEX ix_scene_notes_tags_gin ON scene_notes USING gin (tags)")
 
     op.create_table(
@@ -176,6 +184,7 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_note_search_index_scene_note_id", "note_search_index", ["scene_note_id"])
+    # GIN accelerates full-text keyword search; HNSW accelerates fast cosine vector search.
     op.execute("CREATE INDEX ix_note_search_index_tsv_gin ON note_search_index USING gin (tsv)")
     op.execute(
         "CREATE INDEX ix_note_search_index_embedding_hnsw "

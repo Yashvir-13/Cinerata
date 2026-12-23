@@ -57,7 +57,7 @@ Most real filmmaking wisdom is trapped inside 60–90 minute podcasts, scattered
 3. **`/submit` — Add a Scene Note (Call-Sheet Studio)**
    - **Canonical Film & People Autocomplete (Combobox):** Search films via **TMDB API** (+ existing local records) to pick the exact film (`tmdb_id`), auto-filling title, year, poster, and suggested crew/cast. Search crew & cast via **TMDB Person** autocomplete (`tmdb_person_id`) so duplicates/spelling drift never happen. Clean fallback (`Add unlisted film` / `Add unlisted person`) checks existing local records first so indie shorts not yet on TMDB still work cleanly.
    - **Input source tabs:** `YouTube / Interview Link`, `Voice Note Upload`, or `Paste Transcript`.
-   - **Photos, Frames & Clips upload zone:** Drag-and-drop strip (direct presigned upload to Cloudflare R2) for **Before/After stills**, **behind-the-scenes photos**, **lighting/blocking sketches**, and **short video clips (`.mp4`/`.mov`)** with role tags (`BEFORE`, `AFTER`, `BTS`, `CLIP`), timestamp inputs, and captions.
+   - **Photos, Frames & Clips upload zone:** Drag-and-drop strip (direct presigned upload to **Supabase Storage**, behind a swappable `StorageProtocol`) for **Before/After stills**, **behind-the-scenes photos**, **lighting/blocking sketches**, and **short video clips (`.mp4`/`.mov`)** with role tags (`BEFORE`, `AFTER`, `BTS`, `CLIP`), timestamp inputs, and captions.
    - **Live Review Draft:** Editable 4-part draft (`Problem`, `What Failed`, `How We Fixed It`, `Lesson`), suggested tags, and speaker quotes with clear verification marks (`Verified in source` vs `Needs check`). Nothing publishes until a human clicks **Approve & Publish**.
 4. **`/guide` — Filmmaking Basics (Hub)**
    - Clean editorial index linking to **6 dedicated topic pages** (no giant cramped single-page scroll), each showing a preview visual, brief plain-English summary, and direct navigation:
@@ -117,7 +117,7 @@ FastAPI Backend (Python 3.12)
 - **`films`**: `id (uuid)`, `tmdb_id (int unique nullable)`, `title`, `year`, `poster_url (nullable)`, `film_url`, `source_embed_url`, `budget_tier (no_budget|low|indie|studio)`, `created_at`
 - **`people`**: `id (uuid)`, `tmdb_person_id (int unique nullable)`, `name`, `profile_url (nullable)`, `created_at` *(prevents `"C. Nolan"` vs `"Christopher Nolan"` duplicates)*
 - **`film_credits`**: `id (uuid)`, `film_id (fk)`, `person_id (fk)`, `role (director|editor|cinematographer|sound|cast|other)`, `character_name (nullable)`
-- **`scene_notes`**: `id (uuid)`, `slug (unique)`, `film_id (fk)`, `title`, `department (directing|editing|sound|lighting|camera|budget)`, `problem (text)`, `failed_attempt (text)`, `fix (text)`, `lesson (text)`, `tags (text[])`, `quotes_json (jsonb: [{quote, start_ms, end_ms, verified}])`, `media_json (jsonb: [{r2_key, kind: before|after|bts|clip, caption, start_ms}])`, `raw_transcript (text)`, `source_type (url|audio|text)`, `source_url (text)`, `status (draft|in_review|published)`, `published_at`, `created_at`
+- **`scene_notes`**: `id (uuid)`, `slug (unique)`, `film_id (fk)`, `title`, `department (directing|editing|sound|lighting|camera|budget)`, `problem (text)`, `failed_attempt (text)`, `fix (text)`, `lesson (text)`, `tags (text[])`, `quotes_json (jsonb: [{quote, start_ms, end_ms, verified}])`, `media_json (jsonb: [{storage_key, kind: before|after|bts|clip, caption, start_ms}])`, `raw_transcript (text)`, `source_type (url|audio|text)`, `source_url (text)`, `status (draft|in_review|published)`, `published_at`, `created_at`
 - **`note_search_index`**: `id (uuid)`, `scene_note_id (fk)`, `chunk_kind (problem|failed_attempt|fix|lesson|quote)`, `content (text)`, `start_ms (int nullable)`, `tsv (tsvector)`, `embedding (vector(768))`
 - **LangGraph checkpoints**: Managed automatically via `AsyncPostgresSaver`.
 
@@ -157,8 +157,8 @@ FastAPI Backend (Python 3.12)
 
 ## 9. Next Phases (Clean & Sequential)
 
-1. **UI/UX Design Pass (Next!):** Intentionally design the look, feel, layout, typography, Light/Dark palettes, animations, and page flow of `/`, `/notes/[slug]`, `/submit`, and `/guide`.
-2. **Implementation Plan:** Crisp, small task list once UI/UX is approved.
+1. **UI/UX Design Pass (Done):** Locked in Stitch (`https://stitch.google.com/projects/1704441758393691311`).
+2. **Implementation Plans (Done):** Backend (`docs/superpowers/plans/2026-12-22-scenenotes-backend.md`) and Frontend (`docs/superpowers/plans/2026-12-22-scenenotes-frontend.md`).
 3. **Build Order:**
    - Week 1: Backend scaffold, Postgres schema, 4-step `LangGraph` intake + quote verifier.
    - Week 2: Hybrid Problem Search + RRF + refusal threshold + seed 15–20 real Scene Notes.

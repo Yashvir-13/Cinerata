@@ -16,7 +16,7 @@
 - Include tasteful modern animations, transitions, loading states, hover effects, and smooth scrolling while respecting `prefers-reduced-motion`.
 - **Do not hand-roll solved UI primitives.** Use proven libraries (`shadcn/ui` / Radix, `lucide-react`, `motion`, etc.) and follow **Modern Web Guidance** for dialogs, popovers, forms, color scheme, and accessibility.
 - Maintain a built-in **`Guide`** page explaining filmmaking basics and crew roles in plain English for beginners.
-- **UI/UX design status:** Layout and visual direction will be designed intentionally in its own pass before frontend coding starts.
+- **UI/UX design status:** Approved editorial system locked in Stitch (`Archival Print` Light + `Screening Room` Dark, sharp `0px–2px` gallery geometry, `1px` hairlines).
 
 ## Engineering Principles
 - Follow **SOLID**, **YAGNI**, and **KISS**. Keep modules small, cohesive, and clear at boundaries.
