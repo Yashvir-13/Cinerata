@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-22
 **Status:** Approved (Design + UI/UX Pass Locked)
-**Project Name:** `Cinerata` *(local folder currently `d:\Projects\SceneNotes` — rename when closing the IDE)*
+**Project Name:** `Cinerata` (`d:\Projects\Cinerata`)
 **One-Line Summary:** A searchable library of short, honest "How We Made This Scene" breakdowns from real filmmakers — structured as **Problem → What Failed → How We Fixed It → Lesson**, linked to exact timestamps in the original clip or interview.
 
 ---
