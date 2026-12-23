@@ -1,0 +1,237 @@
+"""Upload validation, safe UUID object keys, and Supabase Storage presigned uploads."""
+
+from dataclasses import dataclass
+from urllib.parse import quote
+from uuid import uuid4
+
+import httpx
+
+from app.config import Settings
+
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+MAX_MEDIA_BYTES = 50 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class _PurposeRule:
+    max_bytes: int
+    size_label: str
+    mime_to_ext: dict[str, str]
+
+
+# Purpose-specific allowlists stop someone from uploading a 50 MB video under "image"
+# or passing executable/HTML files that browsers could render unsafely.
+_PURPOSE_RULES: dict[str, _PurposeRule] = {
+    "image": _PurposeRule(
+        max_bytes=MAX_IMAGE_BYTES,
+        size_label="15 MB",
+        mime_to_ext={
+            "image/jpeg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+        },
+    ),
+    "clip": _PurposeRule(
+        max_bytes=MAX_MEDIA_BYTES,
+        size_label="50 MB",
+        mime_to_ext={
+            "video/mp4": ".mp4",
+            "video/quicktime": ".mov",
+        },
+    ),
+    "voice_note": _PurposeRule(
+        max_bytes=MAX_MEDIA_BYTES,
+        size_label="50 MB",
+        mime_to_ext={
+            "audio/mpeg": ".mp3",
+            "audio/wav": ".wav",
+            "audio/mp4": ".m4a",
+            "audio/webm": ".webm",
+        },
+    ),
+}
+
+
+class StorageValidationError(ValueError):
+    """Raised when an upload request violates type, size, or filename rules."""
+
+
+class StorageUnavailableError(RuntimeError):
+    """Raised when Supabase Storage fails or returns an unexpected response."""
+
+
+class StorageNotConfiguredError(StorageUnavailableError):
+    """Raised when Supabase Storage credentials are missing from environment settings."""
+
+
+def _get_rule(purpose: str) -> tuple[str, _PurposeRule]:
+    clean_purpose = purpose.strip().lower()
+    rule = _PURPOSE_RULES.get(clean_purpose)
+    if rule is None:
+        raise StorageValidationError(
+            "Unknown upload purpose. Use image, clip, or voice_note."
+        )
+    return clean_purpose, rule
+
+
+def _validate_filename(filename: str) -> None:
+    cleaned = filename.strip()
+    if (
+        not cleaned
+        or "\x00" in filename
+        or "/" in filename
+        or "\\" in filename
+        or ".." in filename
+    ):
+        raise StorageValidationError(
+            "Invalid filename. Remove folders, slashes, or '..' path segments."
+        )
+
+
+def _validate_object_key(key: str) -> str:
+    cleaned = key.strip()
+    # Defense in depth: even though build_object_key produces safe UUID keys,
+    # reject traversal characters here so callers cannot escape the bucket prefix.
+    if (
+        not cleaned
+        or cleaned.startswith("/")
+        or "\x00" in cleaned
+        or "\\" in cleaned
+        or ".." in cleaned.split("/")
+    ):
+        raise StorageValidationError("Invalid storage object key.")
+    return cleaned
+
+
+def validate_presign_request(
+    filename: str,
+    content_type: str,
+    size_bytes: int,
+    purpose: str,
+) -> None:
+    """Validate upload metadata before issuing a presigned upload URL."""
+    _, rule = _get_rule(purpose)
+    _validate_filename(filename)
+
+    clean_mime = content_type.strip().lower()
+    if clean_mime not in rule.mime_to_ext:
+        raise StorageValidationError(
+            f"File type '{content_type}' is not supported for this upload."
+        )
+
+    if size_bytes <= 0:
+        raise StorageValidationError("File must not be empty.")
+
+    if size_bytes > rule.max_bytes:
+        raise StorageValidationError(
+            f"File is too large. Maximum allowed size is {rule.size_label}."
+        )
+
+
+def build_object_key(purpose: str, content_type: str) -> str:
+    """Generate a UUID-based object key using only the validated purpose and MIME extension."""
+    clean_purpose, rule = _get_rule(purpose)
+    clean_mime = content_type.strip().lower()
+    ext = rule.mime_to_ext.get(clean_mime)
+    if ext is None:
+        raise StorageValidationError(
+            f"File type '{content_type}' is not supported for this upload."
+        )
+    # Never copy user-supplied filenames into storage paths so path tricks and collisions
+    # cannot happen even if a client sends something like "still.php.png".
+    return f"{clean_purpose}/{uuid4().hex}{ext}"
+
+
+class SupabaseStorageService:
+    """Supabase Storage adapter implementing StorageProtocol for easy R2 swap later."""
+
+    def __init__(
+        self,
+        *,
+        supabase_url: str,
+        service_key: str,
+        bucket: str,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self._base_url = supabase_url.strip().rstrip("/")
+        self._service_key = service_key.strip()
+        self._bucket = bucket.strip().strip("/")
+        self._http_client = http_client
+
+    @classmethod
+    def from_settings(
+        cls,
+        settings: Settings,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> "SupabaseStorageService":
+        """Build a storage service from typed application settings."""
+        return cls(
+            supabase_url=settings.supabase_url,
+            service_key=settings.supabase_service_key,
+            bucket=settings.supabase_storage_bucket,
+            http_client=http_client,
+        )
+
+    def _ensure_configured(self) -> None:
+        if not self._base_url or not self._service_key or not self._bucket:
+            raise StorageNotConfiguredError("Supabase Storage is not configured")
+
+    async def presign_put(self, key: str, content_type: str, expires_s: int = 600) -> str:
+        """Create a one-time signed upload URL for the validated object key.
+
+        Note: `content_type` and `expires_s` stay on this interface to match
+        StorageProtocol (needed by S3/R2 adapters later). Supabase's upload-sign
+        endpoint mints its own fixed-lifetime upload token and takes an empty JSON body.
+        """
+        self._ensure_configured()
+        safe_key = _validate_object_key(key)
+        if expires_s <= 0:
+            raise StorageValidationError("Upload link expiration must be greater than zero.")
+
+        encoded_key = quote(safe_key, safe="/")
+        sign_url = (
+            f"{self._base_url}/storage/v1/object/upload/sign/{self._bucket}/{encoded_key}"
+        )
+        headers = {
+            "apikey": self._service_key,
+            "Authorization": f"Bearer {self._service_key}",
+            # Keep upsert off so a random UUID key cannot silently overwrite an existing file.
+            "x-upsert": "false",
+        }
+
+        try:
+            if self._http_client is not None:
+                response = await self._http_client.post(
+                    sign_url, headers=headers, json={}, timeout=5.0
+                )
+            else:
+                async with httpx.AsyncClient() as client:
+                    response = await client.post(
+                        sign_url, headers=headers, json={}, timeout=5.0
+                    )
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            raise StorageUnavailableError("Storage service is temporarily unavailable") from exc
+
+        if response.status_code >= 400:
+            raise StorageUnavailableError("Storage service is temporarily unavailable")
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise StorageUnavailableError("Storage service returned an invalid response.") from exc
+
+        raw_url = payload.get("url") if isinstance(payload, dict) else None
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            raise StorageUnavailableError("Storage service returned a response missing upload URL.")
+
+        if raw_url.startswith(("http://", "https://")):
+            return raw_url
+        return f"{self._base_url}/storage/v1/{raw_url.lstrip('/')}"
+
+    def public_url(self, key: str) -> str:
+        """Return the public read URL for an uploaded object in the configured bucket."""
+        self._ensure_configured()
+        safe_key = _validate_object_key(key)
+        encoded_key = quote(safe_key, safe="/")
+        return f"{self._base_url}/storage/v1/object/public/{self._bucket}/{encoded_key}"
