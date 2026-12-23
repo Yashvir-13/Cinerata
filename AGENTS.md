@@ -1,4 +1,4 @@
-# SceneNotes — Project Rules
+# Cinerata — Project Rules
 
 ## Voice & Copy (Non-Negotiable)
 - Write in plain, direct, human filmmaking language on every page, button, tooltip, error, and doc.

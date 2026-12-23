@@ -1,4 +1,4 @@
-"""Initial SceneNotes canonical schema with pgvector and full-text indexes.
+"""Initial Cinerata canonical schema with pgvector and full-text indexes.
 
 Revision ID: 0001_initial_schema
 Revises:

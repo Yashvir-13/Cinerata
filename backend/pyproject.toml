@@ -1,7 +1,7 @@
 [project]
-name = "scenenotes-backend"
+name = "cinerata-backend"
 version = "0.1.0"
-description = "FastAPI backend for SceneNotes — real filmmaking Scene Notes with verified quotes and timestamps."
+description = "FastAPI backend for Cinerata — real filmmaking Scene Notes with verified quotes and timestamps."
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.13.3",

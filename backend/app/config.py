@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Typed runtime configuration for the SceneNotes backend."""
+    """Typed runtime configuration for the Cinerata backend."""
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
@@ -17,10 +17,10 @@ class Settings(BaseSettings):
     app_env: str = "development"
     cors_origins: str = "http://localhost:3000"
 
-    database_url: str = "postgresql+asyncpg://postgres:password@localhost:5432/scenenotes"
+    database_url: str = "postgresql+asyncpg://postgres:password@localhost:5432/cinerata"
     supabase_url: str = ""
     supabase_service_key: str = ""
-    supabase_storage_bucket: str = "scenenotes-media"
+    supabase_storage_bucket: str = "cinerata-media"
 
     tmdb_api_key: str = ""
     deepgram_api_key: str = ""

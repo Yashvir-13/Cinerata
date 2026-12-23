@@ -1,8 +1,8 @@
-# SceneNotes — Design Specification
+# Cinerata — Design Specification
 
 **Date:** 2026-12-22
 **Status:** Approved (Design + UI/UX Pass Locked)
-**Project Name:** `SceneNotes` (`d:\Projects\SceneNotes`)
+**Project Name:** `Cinerata` *(local folder currently `d:\Projects\SceneNotes` — rename when closing the IDE)*
 **One-Line Summary:** A searchable library of short, honest "How We Made This Scene" breakdowns from real filmmakers — structured as **Problem → What Failed → How We Fixed It → Lesson**, linked to exact timestamps in the original clip or interview.
 
 ---
@@ -11,7 +11,7 @@
 
 Most real filmmaking wisdom is trapped inside 60–90 minute podcasts, scattered Reddit threads, or long articles. Visual reference libraries show the finished shot without explaining the struggle, budget, or decisions behind it.
 
-**SceneNotes** makes real filmmaking problem-solving easy to search, read, and learn from — and gives emerging filmmakers a clean page that credits their crew and links back to their film.
+**Cinerata** makes real filmmaking problem-solving easy to search, read, and learn from — and gives emerging filmmakers a clean page that credits their crew and links back to their film.
 
 ### Goals
 - **Genuine real-world value:** Turn messy interviews and voice notes into short, searchable **Problem → Fix** breakdowns backed by real timestamps and quotes.
@@ -158,7 +158,7 @@ FastAPI Backend (Python 3.12)
 ## 9. Next Phases (Clean & Sequential)
 
 1. **UI/UX Design Pass (Done):** Locked in Stitch (`https://stitch.google.com/projects/1704441758393691311`).
-2. **Implementation Plans (Done):** Backend (`docs/superpowers/plans/2026-12-22-scenenotes-backend.md`) and Frontend (`docs/superpowers/plans/2026-12-22-scenenotes-frontend.md`).
+2. **Implementation Plans (Done):** Backend (`docs/superpowers/plans/2026-12-22-cinerata-backend.md`) and Frontend (`docs/superpowers/plans/2026-12-22-cinerata-frontend.md`).
 3. **Build Order:**
    - Week 1: Backend scaffold, Postgres schema, 4-step `LangGraph` intake + quote verifier.
    - Week 2: Hybrid Problem Search + RRF + refusal threshold + seed 15–20 real Scene Notes.

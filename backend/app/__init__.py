@@ -1,1 +1,1 @@
-"""SceneNotes FastAPI backend package."""
+"""Cinerata FastAPI backend package."""

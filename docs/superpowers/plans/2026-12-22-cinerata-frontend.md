@@ -1,15 +1,15 @@
-# SceneNotes Frontend Implementation Plan
+# Cinerata Frontend Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the Next.js editorial frontend for SceneNotes matching the approved Stitch design system (`Archival Print` Light + `Screening Room` Dark), with `/` Browse & Search, `/notes/[slug]` breakdown reader with interactive Before/After scrubber, `/submit` call-sheet studio with TMDB Film/People autocomplete and photo/clip uploads, and `/guide` hub + 6 dedicated visual `/guide/[topic]` pages.
+**Goal:** Build the Next.js editorial frontend for Cinerata matching the approved Stitch design system (`Archival Print` Light + `Screening Room` Dark), with `/` Browse & Search, `/notes/[slug]` breakdown reader with interactive Before/After scrubber, `/submit` call-sheet studio with TMDB Film/People autocomplete and photo/clip uploads, and `/guide` hub + 6 dedicated visual `/guide/[topic]` pages.
 
 **Architecture:** `Next.js` App Router (TypeScript) talking to the FastAPI backend via typed fetch wrappers (`src/lib/api.ts`). Styling uses Tailwind CSS + CSS custom-property design tokens from Stitch (`DESIGN.md`), `shadcn/ui` / Radix primitives (combobox, dialog, tabs, popover), `motion` animations respecting `prefers-reduced-motion`, `lucide-react` icons, and **Modern Web Guidance** patterns. No hand-rolled solved UI primitives.
 
 **Tech Stack:** Next.js (App Router, TypeScript), Tailwind CSS, `shadcn/ui` (Radix UI / `cmdk` combobox), `motion`, `lucide-react`, `next-themes`, `Playwright` (smoke tests).
 
-**Spec:** [2026-12-22-scenenotes-design.md](../../specs/2026-12-22-scenenotes-design.md)
-**Companion Plan:** [2026-12-22-scenenotes-backend.md](./2026-12-22-scenenotes-backend.md)
+**Spec:** [2026-12-22-cinerata-design.md](../../specs/2026-12-22-cinerata-design.md)
+**Companion Plan:** [2026-12-22-cinerata-backend.md](./2026-12-22-cinerata-backend.md)
 **Design Reference:** `https://stitch.google.com/projects/1704441758393691311`
 
 ## Global Constraints
@@ -62,7 +62,7 @@
 
 **Interfaces:**
 - Consumes: Backend REST API contract (`NEXT_PUBLIC_API_URL`).
-- Produces: CSS tokens (`--bg`, `--mat`, `--ink`, `--muted`, `--hairline`, `--accent`), `SiteHeader` (`SceneNotes` wordmark, uppercase mono `BROWSE`, `SUBMIT`, `GUIDE`, Light/Dark toggle, `1px` bottom hairline), `SiteFooter` (attribution incl. TMDB notice), typed `api.*` client.
+- Produces: CSS tokens (`--bg`, `--mat`, `--ink`, `--muted`, `--hairline`, `--accent`), `SiteHeader` (`Cinerata` wordmark, uppercase mono `BROWSE`, `SUBMIT`, `GUIDE`, Light/Dark toggle, `1px` bottom hairline), `SiteFooter` (attribution incl. TMDB notice), typed `api.*` client.
 
 - [ ] **Step 1: Retrieve Modern Web Guidance guides**
   - Run: `npx.cmd -y modern-web-guidance@latest retrieve "dark-mode,dark-mode-toggle,color,accessibility,css,view-transitions,scroll-driven-animations"`

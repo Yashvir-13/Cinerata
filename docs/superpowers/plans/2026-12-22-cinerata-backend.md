@@ -1,15 +1,15 @@
-# SceneNotes Backend Implementation Plan
+# Cinerata Backend Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the Python/FastAPI backend for SceneNotes — canonical Film/People TMDB lookup, presigned Supabase Storage media & voice-note uploads, a 4-step `LangGraph` intake workflow with quote verification and human approval pause, hybrid keyword + vector problem search with optional reranking and honest refusal, seed script for 15–20 real breakdowns, evaluation harness, and CI.
+**Goal:** Build the Python/FastAPI backend for Cinerata — canonical Film/People TMDB lookup, presigned Supabase Storage media & voice-note uploads, a 4-step `LangGraph` intake workflow with quote verification and human approval pause, hybrid keyword + vector problem search with optional reranking and honest refusal, seed script for 15–20 real breakdowns, evaluation harness, and CI.
 
 **Architecture:** One `FastAPI` service backed by `Supabase Postgres + pgvector` (CP strong consistency for films, people, credits, scene notes, approvals, search chunks, and `LangGraph` checkpoints) and `Supabase Storage` (same project, behind `StorageProtocol` so Cloudflare R2 is a 1-file swap later). External providers (TMDB, Deepgram/Groq Whisper, Gemini API, Cohere/Jina Reranker) sit behind narrow `Protocol` interfaces so they swap cleanly and degrade gracefully (AP retries + saved draft state) on rate limits or outages.
 
 **Tech Stack:** Python 3.12, FastAPI, Pydantic v2, `pydantic-settings`, SQLAlchemy 2.0 + Alembic, Supabase (Postgres + `pgvector` + Storage), `LangGraph` (`AsyncPostgresSaver`), `httpx`, Deepgram/Groq Whisper API, Gemini API, optional Cohere/Jina Reranker API, Langfuse, `pytest`, GitHub Actions.
 
-**Spec:** [2026-12-22-scenenotes-design.md](../../specs/2026-12-22-scenenotes-design.md)
-**Companion Plan:** [2026-12-22-scenenotes-frontend.md](./2026-12-22-scenenotes-frontend.md)
+**Spec:** [2026-12-22-cinerata-design.md](../../specs/2026-12-22-cinerata-design.md)
+**Companion Plan:** [2026-12-22-cinerata-frontend.md](./2026-12-22-cinerata-frontend.md)
 
 ## Global Constraints
 

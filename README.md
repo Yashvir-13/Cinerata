@@ -1,4 +1,4 @@
-# SceneNotes
+# Cinerata
 
 A searchable library of short, honest "How We Made This Scene" breakdowns from real filmmakers — structured as **Problem -> What Failed -> How We Fixed It -> Lesson**, linked to exact timestamps in the original clip or interview.
 
@@ -53,7 +53,7 @@ Designed to stay within **$0–$20/mo** using free tiers and student developer c
 See [docs/file-structure.md](docs/file-structure.md) for the full map.
 
 ```text
-SceneNotes/
+Cinerata/
 ├── backend/       # Python 3.12 + FastAPI service, Alembic migrations, seed script, pytest tests
 ├── frontend/      # Next.js App Router web app and Playwright E2E smoke tests
 ├── evals/         # Quote verification and search evaluation harness + fixtures
@@ -69,9 +69,9 @@ SceneNotes/
 
 ## Planning Docs
 
-- [Design Spec](docs/superpowers/specs/2026-12-22-scenenotes-design.md)
-- [Backend Implementation Plan](docs/superpowers/plans/2026-12-22-scenenotes-backend.md)
-- [Frontend Implementation Plan](docs/superpowers/plans/2026-12-22-scenenotes-frontend.md)
+- [Design Spec](docs/superpowers/specs/2026-12-22-cinerata-design.md)
+- [Backend Implementation Plan](docs/superpowers/plans/2026-12-22-cinerata-backend.md)
+- [Frontend Implementation Plan](docs/superpowers/plans/2026-12-22-cinerata-frontend.md)
 
 ---
 

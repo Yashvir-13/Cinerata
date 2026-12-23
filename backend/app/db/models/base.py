@@ -38,7 +38,7 @@ def utc_now() -> datetime:
 
 
 class Base(DeclarativeBase):
-    """Declarative base shared by all SceneNotes ORM models."""
+    """Declarative base shared by all Cinerata ORM models."""
 
     # Every model class (Film, Person, SceneNote, etc.) inherits from Base.
     # That puts all tables into one registry so Alembic knows what tables exist.

@@ -17,7 +17,7 @@ _TMDB_BASE_URL = "https://api.themoviedb.org/3"
 _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
-# Maps common TMDB crew job titles into SceneNotes' filterable CreditRole buckets.
+# Maps common TMDB crew job titles into Cinerata's filterable CreditRole buckets.
 # The exact TMDB string is always kept separately in `job_title` so credits never lose detail.
 _JOB_TO_ROLE: dict[str, CreditRole] = {
     "director": CreditRole.DIRECTOR,

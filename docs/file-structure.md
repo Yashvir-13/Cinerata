@@ -1,6 +1,6 @@
 # File Structure
 
-Short map of the SceneNotes repository.
+Short map of the Cinerata repository.
 
 ## Root
 

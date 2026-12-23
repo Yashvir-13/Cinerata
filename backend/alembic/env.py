@@ -1,4 +1,4 @@
-"""Alembic async migration environment for SceneNotes."""
+"""Alembic async migration environment for Cinerata."""
 
 import asyncio
 from logging.config import fileConfig

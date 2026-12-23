@@ -1,4 +1,4 @@
-"""Tests for SceneNotes domain enums, timestamp helpers, schemas, and config."""
+"""Tests for Cinerata domain enums, timestamp helpers, schemas, and config."""
 
 import pytest
 from pydantic import ValidationError
@@ -230,9 +230,9 @@ class TestConfig:
     def test_settings_parse_cors_origins_list(self) -> None:
         settings = Settings(
             _env_file=None,
-            cors_origins="http://localhost:3000, https://scenenotes.example",
+            cors_origins="http://localhost:3000, https://cinerata.example",
         )
         assert settings.cors_origins_list == [
             "http://localhost:3000",
-            "https://scenenotes.example",
+            "https://cinerata.example",
         ]
