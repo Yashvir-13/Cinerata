@@ -196,19 +196,19 @@
 - Consumes: `NoteSearchIndex`, `EmbedderProtocol`, optional `RerankerProtocol`, `SearchResultItem`, `SearchResponse`.
 - Produces: `reciprocal_rank_fusion(keyword_ids: list[UUID], vector_ids: list[UUID], k: int = 60) -> list[tuple[UUID, float]]`; `build_index_chunks(note: SceneNote) -> list[dict]`; `OptionalApiReranker` (Cohere/Jina REST adapter with graceful fallback); `hybrid_search(session, embedder, q: str, reranker=None, department=None, budget_tier=None, limit=10, min_score=...) -> SearchResponse`.
 
-- [ ] **Step 1: Write failing tests in `backend/tests/test_search.py`**
+- [x] **Step 1: Write failing tests in `backend/tests/test_search.py`**
   - Verify `reciprocal_rank_fusion` ranks chunks appearing in both keyword and vector lists ahead of single-list hits.
   - Verify `hybrid_search` applies `reranker` when provided and falls back cleanly to RRF order when `reranker` raises/returns HTTP 429.
   - Verify `hybrid_search` returns the best supporting quote and `start_ms` timestamp for matching notes.
   - Verify honest refusal *(Review Focus #3)*: query below `min_score` returns `results == []` and `message == "No matching scene notes yet."`.
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
   - Run: `pytest backend/tests/test_search.py -v`
   - Expected: FAIL.
-- [ ] **Step 3: Implement `search.py` with Postgres `plainto_tsquery` + `pgvector` `<=>` cosine distance + optional reranker step (plus clean Python cosine fallback for SQLite unit tests). Note: pass `output_dimensionality=768` when calling Gemini `gemini-embedding-001` so vectors match `Vector(768)` in Postgres.**
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 3: Implement `search.py` with Postgres `plainto_tsquery` + `pgvector` `<=>` cosine distance + optional reranker step (plus clean Python cosine fallback for SQLite unit tests). Note: pass `output_dimensionality=768` when calling Gemini `gemini-embedding-001` so vectors match `Vector(768)` in Postgres.**
+- [x] **Step 4: Run test to verify pass**
   - Run: `pytest backend/tests/test_search.py -v`
   - Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - Run: `git add backend/app/services/search.py backend/tests/test_search.py; git commit -m "feat(backend): add hybrid RRF search, optional reranker, and refusal"`
 
 ---
