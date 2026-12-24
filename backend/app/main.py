@@ -5,13 +5,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import build_default_services
 from app.api.routes import lookup, notes, search, uploads
 from app.config import get_settings
+from app.db.session import get_db_session
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,22 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["health"])
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/ready", tags=["health"])
+    async def ready(
+        session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    ) -> JSONResponse:
+        # Separate readiness from /health so hosts do not crash-restart the app
+        # when Postgres briefly blips; /ready verifies real database connectivity.
+        try:
+            await session.execute(text("SELECT 1"))
+        except Exception:
+            logger.warning("Readiness check failed: database unreachable.", exc_info=True)
+            return JSONResponse(
+                status_code=503,
+                content={"status": "unavailable", "detail": "Database is not reachable right now."},
+            )
+        return JSONResponse(status_code=200, content={"status": "ready"})
 
     app.include_router(lookup.router)
     app.include_router(uploads.router)

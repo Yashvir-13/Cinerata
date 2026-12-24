@@ -195,6 +195,31 @@ class TestHealthAndLookupRoutes:
         assert resp.status_code == 200
         assert resp.json() == {"status": "ok"}
 
+    async def test_ready_returns_200_when_db_responds(
+        self, api_env: tuple[AsyncClient, Any]
+    ) -> None:
+        client, _ = api_env
+        resp = await client.get("/ready")
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ready"}
+
+    async def test_ready_returns_503_when_db_is_unreachable(self) -> None:
+        class _BrokenSession:
+            async def execute(self, statement: Any) -> Any:
+                raise RuntimeError("connection refused")
+
+        app = create_app()
+
+        async def _override_broken_db() -> AsyncIterator[Any]:
+            yield _BrokenSession()
+
+        app.dependency_overrides[get_db_session] = _override_broken_db
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.get("/ready")
+
+        assert resp.status_code == 503
+        assert resp.json()["detail"] == "Database is not reachable right now."
+
     async def test_lookup_films_people_and_credits(
         self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
     ) -> None:
