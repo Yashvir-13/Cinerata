@@ -411,3 +411,18 @@ class TestHybridSearch:
         response = await hybrid_search(db_session, _MapEmbedder({}), "   ")
         assert response.results == []
         assert response.message == NO_MATCHES_MESSAGE
+
+    async def test_postgres_vector_operator_compiles_cleanly(self) -> None:
+        # Regression test: EmbeddingType is a TypeDecorator, so we must emit `<=>` directly
+        # instead of calling `.cosine_distance(...)` (which fails at runtime on Postgres).
+        from pgvector.sqlalchemy import Vector
+        from sqlalchemy import Float, literal, select
+        from sqlalchemy.dialects import postgresql
+
+        from app.db.models import NoteSearchIndex
+
+        vec_lit = literal([0.1] * 768, type_=Vector(768))
+        distance = NoteSearchIndex.embedding.op("<=>", return_type=Float())(vec_lit)
+        stmt = select(NoteSearchIndex.id, (1.0 - distance).label("sim")).order_by(distance.asc())
+        sql = str(stmt.compile(dialect=postgresql.dialect()))  # type: ignore[no-untyped-call]
+        assert "<=>" in sql

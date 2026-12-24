@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from typing import Any, Self
 
 import httpx
-from sqlalchemy import func, select
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Float, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -357,7 +358,10 @@ async def _rank_postgres_chunks(
     vector_ids: list[str] = []
     vector_scores: dict[str, float] = {}
     if query_vec is not None:
-        distance = NoteSearchIndex.embedding.cosine_distance(query_vec)
+        # Use pgvector's native `<=>` operator directly because EmbeddingType is a
+        # TypeDecorator (for SQLite tests) and does not expose Vector.cosine_distance.
+        vec_literal = literal(query_vec, type_=Vector(_EMBEDDING_DIMENSIONS))
+        distance = NoteSearchIndex.embedding.op("<=>", return_type=Float())(vec_literal)
         vec_stmt = (
             select(NoteSearchIndex.id, (1.0 - distance).label("sim"))
             .join(SceneNote, NoteSearchIndex.scene_note_id == SceneNote.id)
