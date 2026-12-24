@@ -216,6 +216,30 @@ class TestSupabaseStorageService:
             "cinerata-media/image/abc.png?token=signed-tok"
         )
 
+    async def test_presign_put_omits_bearer_header_for_sb_secret_key(self) -> None:
+        seen_request: httpx.Request | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal seen_request
+            seen_request = request
+            return httpx.Response(
+                200,
+                json={"url": "/object/upload/sign/cinerata-media/image/abc.png?token=tok"},
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co",
+                service_key="sb_secret_new_style_key",
+                bucket="cinerata-media",
+                http_client=http_client,
+            )
+            await service.presign_put("image/abc.png", "image/png")
+
+        assert seen_request is not None
+        assert seen_request.headers["apikey"] == "sb_secret_new_style_key"
+        assert "Authorization" not in seen_request.headers
+
     async def test_presign_put_returns_absolute_url_unchanged(self) -> None:
         absolute = "https://cdn.example.com/upload/abc.png?sig=1"
 

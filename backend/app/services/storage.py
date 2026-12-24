@@ -245,10 +245,13 @@ class SupabaseStorageService:
         )
         headers = {
             "apikey": self._service_key,
-            "Authorization": f"Bearer {self._service_key}",
             # Keep upsert off so a random UUID key cannot silently overwrite an existing file.
             "x-upsert": "false",
         }
+        # Newer `sb_secret_` keys must only be sent in `apikey`, never in `Authorization: Bearer`.
+        # Legacy JWT `service_role` keys still expect `Authorization: Bearer`.
+        if not self._service_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self._service_key}"
 
         response = await self._post_sign(sign_url, headers)
 
