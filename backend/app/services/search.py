@@ -21,6 +21,7 @@ from app.domain.enums.note_status import NoteStatus
 from app.domain.schemas.search import SearchResponse, SearchResultItem
 from app.services.http_retry import request_with_retry
 from app.services.providers import EmbedderProtocol, RerankerProtocol
+from app.services.storage import resolve_note_cover
 
 NO_MATCHES_MESSAGE = "No matching scene notes yet."
 
@@ -383,6 +384,7 @@ async def hybrid_search(
     q: str,
     *,
     reranker: RerankerProtocol | None = None,
+    storage: object | None = None,
     department: Department | None = None,
     budget_tier: BudgetTier | None = None,
     limit: int = 10,
@@ -520,19 +522,27 @@ async def hybrid_search(
         except Exception:
             logger.warning("Reranker failed; keeping RRF order.", exc_info=True)
 
-    results = [
-        SearchResultItem(
-            scene_note_id=c.note.id,
-            slug=c.note.slug,
-            title=c.note.title,
-            department=Department(c.note.department),
-            film_title=c.film.title,
-            budget_tier=BudgetTier(c.film.budget_tier),
-            snippet=c.snippet,
-            quote=c.quote,
-            start_ms=c.start_ms,
-            score=round(c.score, 6),
+    results: list[SearchResultItem] = []
+    for c in candidates[:limit]:
+        cover_url, cover_is_poster = resolve_note_cover(
+            c.note.media_json, c.film.poster_url, storage
         )
-        for c in candidates[:limit]
-    ]
+        results.append(
+            SearchResultItem(
+                scene_note_id=c.note.id,
+                slug=c.note.slug,
+                title=c.note.title,
+                department=Department(c.note.department),
+                film_title=c.film.title,
+                film_year=c.film.year,
+                budget_tier=BudgetTier(c.film.budget_tier),
+                snippet=c.snippet,
+                quote=c.quote,
+                start_ms=c.start_ms,
+                score=round(c.score, 6),
+                cover_url=cover_url,
+                poster_url=c.film.poster_url,
+                cover_is_poster=cover_is_poster,
+            )
+        )
     return SearchResponse(query=q, results=results, message=None)

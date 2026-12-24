@@ -33,6 +33,7 @@ from app.domain.schemas.note import DraftNotePayload, NoteDetailOut, SubmissionR
 from app.domain.schemas.quote import QuoteItem
 from app.services.quote_verifier import verify_quotes
 from app.services.search import build_index_chunks
+from app.services.storage import resolve_note_cover
 
 router = APIRouter(prefix="/api", tags=["notes"])
 logger = logging.getLogger(__name__)
@@ -87,6 +88,8 @@ async def _to_note_detail(session: AsyncSession, note: SceneNote) -> NoteDetailO
         film_title=film.title,
         film_year=film.year,
         budget_tier=BudgetTier(film.budget_tier),
+        source_embed_url=film.source_embed_url,
+        poster_url=film.poster_url,
         credits=credits,
         published_at=note.published_at,
         created_at=note.created_at,
@@ -205,6 +208,7 @@ async def list_notes(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    services: AppServices = Depends(get_services),  # noqa: B008
 ) -> list[dict[str, Any]]:
     """List published Scene Notes with optional department, budget, tag, sort, and paging."""
     clean_tag = tag.strip().lower() if tag and tag.strip() else None
@@ -240,23 +244,33 @@ async def list_notes(
         filtered = [pair for pair in all_rows if clean_tag in [t.lower() for t in pair[0].tags]]
         rows = filtered[offset : offset + limit]
 
-    return [
-        {
-            "id": note.id,
-            "slug": note.slug,
-            "title": note.title,
-            "department": note.department,
-            "problem": note.problem,
-            "tags": list(note.tags),
-            "film_title": film.title,
-            "film_year": film.year,
-            "budget_tier": film.budget_tier,
-            "submitted_by_kind": note.submitted_by_kind,
-            "contributor_verified": note.contributor_verified,
-            "published_at": note.published_at,
-        }
-        for note, film in rows
-    ]
+    payload: list[dict[str, Any]] = []
+    for note, film in rows:
+        cover_url, cover_is_poster = resolve_note_cover(
+            note.media_json, film.poster_url, services.storage
+        )
+        payload.append(
+            {
+                "id": note.id,
+                "slug": note.slug,
+                "title": note.title,
+                "department": note.department,
+                "problem": note.problem,
+                "tags": list(note.tags),
+                "film_title": film.title,
+                "film_year": film.year,
+                "budget_tier": film.budget_tier,
+                "cover_url": cover_url,
+                "poster_url": film.poster_url,
+                "cover_is_poster": cover_is_poster,
+                "quote_count": len(note.quotes_json),
+                "media_count": len(note.media_json),
+                "submitted_by_kind": note.submitted_by_kind,
+                "contributor_verified": note.contributor_verified,
+                "published_at": note.published_at,
+            }
+        )
+    return payload
 
 
 @router.get("/notes/id/{note_id}/draft")

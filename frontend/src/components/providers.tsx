@@ -1,0 +1,64 @@
+"use client";
+
+import * as React from "react";
+import { MotionConfig } from "motion/react";
+import { ThemeProvider } from "next-themes";
+import Lenis from "lenis";
+
+import { AuthProvider } from "./auth-provider";
+
+function SmoothScrollGuard() {
+  React.useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (media.matches) return;
+
+    const lenis = new Lenis({
+      duration: 0.9,
+      smoothWheel: true,
+      touchMultiplier: 1,
+    });
+
+    let rafId = 0;
+    function raf(time: number) {
+      lenis.raf(time);
+      rafId = window.requestAnimationFrame(raf);
+    }
+    rafId = window.requestAnimationFrame(raf);
+
+    // Immediately stop inertial scrolling if the user flips OS reduced-motion while browsing.
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        window.cancelAnimationFrame(rafId);
+        lenis.destroy();
+      }
+    };
+    media.addEventListener("change", handleChange);
+
+    return () => {
+      media.removeEventListener("change", handleChange);
+      window.cancelAnimationFrame(rafId);
+      lenis.destroy();
+    };
+  }, []);
+
+  return null;
+}
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  return (
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      storageKey="color-scheme"
+      disableTransitionOnChange
+    >
+      <MotionConfig reducedMotion="user">
+        <AuthProvider>
+          <SmoothScrollGuard />
+          {children}
+        </AuthProvider>
+      </MotionConfig>
+    </ThemeProvider>
+  );
+}

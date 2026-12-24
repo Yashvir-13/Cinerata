@@ -150,6 +150,46 @@ def build_object_key(purpose: str, content_type: str) -> str:
     return f"{clean_purpose}/{uuid4().hex}{ext}"
 
 
+def resolve_note_cover(
+    media_json: list[dict[str, object]],
+    poster_url: str | None,
+    storage: object | None = None,
+) -> tuple[str | None, bool]:
+    """Pick the best visual cover for a Scene Note card (still first, TMDB poster fallback).
+
+    Returns `(url, is_poster)` so the frontend can frame widescreen stills full-bleed
+    and portrait posters uncropped inside the mat.
+    """
+    preferred_order = ("after", "bts", "before")
+    chosen_key: str | None = None
+    for target_kind in preferred_order:
+        for item in media_json:
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("kind") or "").lower()
+            raw_key = str(item.get("storage_key") or "").strip()
+            if kind == target_kind and raw_key:
+                chosen_key = raw_key
+                break
+        if chosen_key:
+            break
+
+    if chosen_key:
+        if chosen_key.startswith(("http://", "https://", "/")):
+            return chosen_key, False
+        if storage is not None and hasattr(storage, "public_url"):
+            try:
+                resolved = str(storage.public_url(chosen_key))
+                return resolved, False
+            except Exception:
+                # Fall back to the film poster if Supabase Storage env vars are absent.
+                pass
+
+    if poster_url and poster_url.strip():
+        return poster_url.strip(), True
+    return None, False
+
+
 class SupabaseStorageService:
     """Supabase Storage adapter implementing StorageProtocol for easy R2 swap later."""
 

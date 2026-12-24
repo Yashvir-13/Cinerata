@@ -84,6 +84,8 @@ class NoteDetailOut(BaseModel):
     film_title: str
     film_year: int | None = None
     budget_tier: BudgetTier
+    source_embed_url: str | None = None
+    poster_url: str | None = None
     credits: list[CreditInput]
     published_at: datetime | None = None
     created_at: datetime | None = None

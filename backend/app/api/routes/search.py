@@ -31,6 +31,7 @@ async def search_scene_notes(
         services.embedder,
         q,
         reranker=services.reranker,
+        storage=services.storage,
         department=department,
         budget_tier=budget_tier,
         limit=limit,
