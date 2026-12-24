@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AppServices, get_services
+from app.api.rate_limit import make_rate_limit_dependency
 from app.db.session import get_db_session
 from app.domain.enums.budget_tier import BudgetTier
 from app.domain.enums.department import Department
@@ -11,6 +12,7 @@ from app.domain.schemas.search import SearchResponse
 from app.services.search import hybrid_search
 
 router = APIRouter(prefix="/api", tags=["search"])
+_search_rate_limit = make_rate_limit_dependency(name="search", max_requests=30, window_seconds=60.0)
 
 
 @router.get("/search", response_model=SearchResponse)
@@ -19,6 +21,7 @@ async def search_scene_notes(
     department: Department | None = Query(default=None),  # noqa: B008
     budget_tier: BudgetTier | None = Query(default=None),  # noqa: B008
     limit: int = Query(default=10, ge=1, le=50),
+    _rl: None = Depends(_search_rate_limit),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> SearchResponse:

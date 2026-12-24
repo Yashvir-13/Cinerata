@@ -285,3 +285,70 @@ class TestRouteAuthGuards:
         assert approve_resp.status_code == 200
         assert approve_resp.json()["status"] == NoteStatus.PUBLISHED.value
         assert approve_resp.json()["contributor_verified"] is True
+
+    async def test_me_and_draft_ownership_checks(
+        self, auth_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
+    ) -> None:
+        client, factory = auth_env
+        async with factory() as session:
+            film = await upsert_canonical_film(
+                session, FilmInput(title="Owner Film", year=2024, budget_tier=BudgetTier.LOW)
+            )
+            note = await create_scene_note(
+                session,
+                film_id=film.id,
+                draft=DraftNotePayload(
+                    title="Private draft",
+                    department=Department.SOUND,
+                    problem="Echo.",
+                    failed_attempt="Gain down.",
+                    fix="Blankets.",
+                    lesson="Treat room.",
+                ),
+                raw_transcript="Secret unreviewed transcript.",
+                source_type=SourceType.TEXT,
+                source_url=None,
+                media=[],
+                status=NoteStatus.IN_REVIEW,
+                created_by_user_id="owner-1",
+            )
+            session.add(Profile(user_id="curator-1", role=UserRole.CURATOR.value))
+            await session.commit()
+            note_id = note.id
+
+        assert (await client.get("/api/me")).status_code == 401
+
+        owner_token = _make_token(sub="owner-1", email="owner@example.com")
+        other_token = _make_token(sub="stranger-2", email="other@example.com")
+        curator_token = _make_token(sub="curator-1", email="cur@example.com")
+
+        me_owner = await client.get("/api/me", headers={"Authorization": f"Bearer {owner_token}"})
+        assert me_owner.status_code == 200
+        assert me_owner.json()["user_id"] == "owner-1"
+        assert me_owner.json()["role"] == "reader"
+
+        me_cur = await client.get("/api/me", headers={"Authorization": f"Bearer {curator_token}"})
+        assert me_cur.status_code == 200
+        assert me_cur.json()["role"] == "curator"
+
+        # Another reader cannot inspect someone else's draft -> 403
+        assert (
+            await client.get(
+                f"/api/notes/id/{note_id}/draft",
+                headers={"Authorization": f"Bearer {other_token}"},
+            )
+        ).status_code == 403
+
+        # Owner and curator can both inspect the draft -> 200
+        assert (
+            await client.get(
+                f"/api/notes/id/{note_id}/draft",
+                headers={"Authorization": f"Bearer {owner_token}"},
+            )
+        ).status_code == 200
+        assert (
+            await client.get(
+                f"/api/notes/id/{note_id}/draft",
+                headers={"Authorization": f"Bearer {curator_token}"},
+            )
+        ).status_code == 200

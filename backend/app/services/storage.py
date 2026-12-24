@@ -1,6 +1,5 @@
 """Upload validation, safe UUID object keys, and Supabase Storage presigned uploads."""
 
-import asyncio
 from dataclasses import dataclass
 from typing import Self
 from urllib.parse import quote
@@ -9,10 +8,10 @@ from uuid import uuid4
 import httpx
 
 from app.config import Settings
+from app.services.http_retry import request_with_retry
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_MEDIA_BYTES = 50 * 1024 * 1024
-_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 @dataclass(frozen=True)
@@ -195,37 +194,14 @@ class SupabaseStorageService:
             raise StorageNotConfiguredError("Supabase Storage is not configured")
 
     async def _post_sign(self, sign_url: str, headers: dict[str, str]) -> httpx.Response:
-        last_error: Exception | None = None
-
-        # Bounded retry matches our TMDB client: retry transient rate limits, 5xx outages,
-        # and network drops, but fail immediately on 4xx client errors (like 401/403/404).
-        for attempt in range(self._max_retries + 1):
-            try:
-                if self._http_client is not None:
-                    response = await self._http_client.post(
-                        sign_url, headers=headers, json={}, timeout=5.0
-                    )
-                else:
-                    async with httpx.AsyncClient() as client:
-                        response = await client.post(
-                            sign_url, headers=headers, json={}, timeout=5.0
-                        )
-
-                if response.status_code in _RETRYABLE_STATUS_CODES:
-                    last_error = StorageUnavailableError(
-                        f"Storage returned HTTP {response.status_code}."
-                    )
-                elif response.status_code >= 400:
-                    raise StorageUnavailableError("Storage service is temporarily unavailable")
-                else:
-                    return response
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
-                last_error = exc
-
-            if attempt < self._max_retries and self._retry_delay_s > 0:
-                await asyncio.sleep(self._retry_delay_s * (attempt + 1))
-
-        raise StorageUnavailableError("Storage service is temporarily unavailable") from last_error
+        return await request_with_retry(
+            send=lambda client: client.post(sign_url, headers=headers, json={}, timeout=5.0),
+            http_client=self._http_client,
+            max_retries=self._max_retries,
+            retry_delay_s=self._retry_delay_s,
+            error_factory=StorageUnavailableError,
+            unavailable_message="Storage service is temporarily unavailable",
+        )
 
     async def presign_put(self, key: str, content_type: str, expires_s: int = 600) -> str:
         """Create a one-time signed upload URL for the validated object key.

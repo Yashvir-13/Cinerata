@@ -1,6 +1,5 @@
 """TMDB API client and merged local + TMDB autocomplete lookup service."""
 
-import asyncio
 import time
 from typing import Any
 
@@ -11,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Film, Person
 from app.db.repositories import normalize_name
 from app.domain.enums.credit_role import CreditRole
+from app.services.http_retry import request_with_retry
 from app.services.providers import LookupProtocol
 
 _TMDB_BASE_URL = "https://api.themoviedb.org/3"
 _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
-_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 # Maps common TMDB crew job titles into Cinerata's filterable CreditRole buckets.
 # The exact TMDB string is always kept separately in `job_title` so credits never lose detail.
@@ -138,32 +137,16 @@ class TmdbLookupClient:
             query_params.update(params)
 
         url = f"{_TMDB_BASE_URL}{path}"
-        last_error: Exception | None = None
-
-        # Bounded retry: only retry transient failures (429, 5xx, timeouts, network drops).
-        # Client errors like 401 (bad key) or 404 (unknown ID) fail right away without retrying.
-        for attempt in range(self._max_retries + 1):
-            try:
-                if self._http_client is not None:
-                    response = await self._http_client.get(url, params=query_params, timeout=5.0)
-                else:
-                    async with httpx.AsyncClient() as client:
-                        response = await client.get(url, params=query_params, timeout=5.0)
-
-                if response.status_code in _RETRYABLE_STATUS_CODES:
-                    last_error = TmdbUnavailableError(f"TMDB returned HTTP {response.status_code}.")
-                elif response.status_code >= 400:
-                    raise TmdbUnavailableError(f"TMDB returned HTTP {response.status_code}.")
-                else:
-                    payload: dict[str, Any] = response.json()
-                    return payload
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
-                last_error = exc
-
-            if attempt < self._max_retries and self._retry_delay_s > 0:
-                await asyncio.sleep(self._retry_delay_s * (attempt + 1))
-
-        raise TmdbUnavailableError("TMDB temporarily unavailable") from last_error
+        response = await request_with_retry(
+            send=lambda client: client.get(url, params=query_params, timeout=5.0),
+            http_client=self._http_client,
+            max_retries=self._max_retries,
+            retry_delay_s=self._retry_delay_s,
+            error_factory=TmdbUnavailableError,
+            unavailable_message="TMDB temporarily unavailable",
+        )
+        payload: dict[str, Any] = response.json()
+        return payload
 
     async def search_films(self, query: str) -> list[dict[str, Any]]:
         clean = query.strip()

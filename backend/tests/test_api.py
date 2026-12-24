@@ -383,6 +383,90 @@ class TestSubmissionApproveBrowseSearchFlow:
         resp = await client.get("/api/notes/does-not-exist")
         assert resp.status_code == 404
 
+    async def test_security_headers_are_set(self, api_env: tuple[AsyncClient, Any]) -> None:
+        client, _ = api_env
+        resp = await client.get("/health")
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert resp.headers["x-frame-options"] == "DENY"
+        assert "referrer-policy" in {k.lower() for k in resp.headers}
+
+    async def test_notes_tag_sort_offset_and_departments(
+        self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
+    ) -> None:
+        client, factory = api_env
+        async with factory() as session:
+            from app.db.repositories import create_scene_note, publish_scene_note
+
+            film = await upsert_canonical_film(
+                session, FilmInput(title="Sort Film", year=2024, budget_tier=BudgetTier.LOW)
+            )
+            a_draft = DraftNotePayload(
+                title="Beta Echo",
+                department=Department.SOUND,
+                problem="Echo.",
+                failed_attempt="Gain down.",
+                fix="Blankets.",
+                lesson="Treat room.",
+                tags=["echo", "room-tone"],
+            )
+            b_draft = DraftNotePayload(
+                title="Alpha Lamp",
+                department=Department.LIGHTING,
+                problem="Flat.",
+                failed_attempt="LED panel.",
+                fix="One lamp.",
+                lesson="Motivated light.",
+                tags=["one-lamp"],
+            )
+            note_a = await create_scene_note(
+                session,
+                film_id=film.id,
+                draft=a_draft,
+                raw_transcript="Echo.",
+                source_type=SourceType.TEXT,
+                source_url=None,
+                media=[],
+            )
+            note_b = await create_scene_note(
+                session,
+                film_id=film.id,
+                draft=b_draft,
+                raw_transcript="Lamp.",
+                source_type=SourceType.TEXT,
+                source_url=None,
+                media=[],
+            )
+            await publish_scene_note(
+                session, note_id=note_a.id, approved_payload=a_draft, chunks=[]
+            )
+            await publish_scene_note(
+                session, note_id=note_b.id, approved_payload=b_draft, chunks=[]
+            )
+            await session.commit()
+
+        by_tag = await client.get("/api/notes", params={"tag": "ECHO"})
+        assert by_tag.status_code == 200
+        assert [n["title"] for n in by_tag.json()] == ["Beta Echo"]
+
+        by_title = await client.get("/api/notes", params={"sort": "title"})
+        assert [n["title"] for n in by_title.json()] == ["Alpha Lamp", "Beta Echo"]
+
+        paged = await client.get("/api/notes", params={"sort": "title", "limit": 1, "offset": 1})
+        assert [n["title"] for n in paged.json()] == ["Beta Echo"]
+
+        depts = await client.get("/api/departments")
+        assert depts.status_code == 200
+        assert depts.json() == {"lighting": 1, "sound": 1}
+
+    async def test_rate_limiter_blocks_excess_requests(self) -> None:
+        from app.api.rate_limit import SlidingWindowRateLimiter
+
+        limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=60.0)
+        assert limiter.allow("ip:1") is True
+        assert limiter.allow("ip:1") is True
+        assert limiter.allow("ip:1") is False
+        assert limiter.allow("ip:2") is True
+
 
 class TestSeedScript:
     async def test_seed_from_entries_is_idempotent(

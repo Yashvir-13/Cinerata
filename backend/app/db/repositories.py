@@ -207,6 +207,7 @@ async def create_scene_note(
     submitted_by_kind: ContributorKind = ContributorKind.COMMUNITY,
     submitted_by_name: str | None = None,
     contributor_verified: bool = False,
+    created_by_user_id: str | None = None,
 ) -> SceneNote:
     """Persist a new Scene Note draft with a unique URL slug."""
     slug = await _generate_unique_slug(session, draft.title)
@@ -232,6 +233,7 @@ async def create_scene_note(
         # Default stays False even when submitted_by_kind is "filmmaker" so nobody
         # can self-assign a verified badge without a curator check.
         contributor_verified=contributor_verified,
+        created_by_user_id=created_by_user_id,
     )
     session.add(note)
     await session.flush()

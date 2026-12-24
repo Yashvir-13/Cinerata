@@ -69,6 +69,8 @@ class SceneNote(Base):
     submitted_by_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Never self-verified: stays False until a curator checks proof of filmmaker identity.
     contributor_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Tracks which Supabase Auth user submitted the draft (owner OR curator may read drafts).
+    created_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

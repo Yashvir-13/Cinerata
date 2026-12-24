@@ -1,16 +1,17 @@
 """Scene Note submission, review, approval, browse, film, and person routes."""
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from langgraph.types import Command
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import AuthUser, get_current_user, require_curator
 from app.api.deps import AppServices, get_services
-from app.db.models import Film, FilmCredit, Person, SceneNote
+from app.api.rate_limit import make_rate_limit_dependency
+from app.db.models import Film, FilmCredit, Person, Profile, SceneNote
 from app.db.repositories import (
     create_scene_note,
     get_note_by_slug,
@@ -25,6 +26,7 @@ from app.domain.enums.credit_role import CreditRole
 from app.domain.enums.department import Department
 from app.domain.enums.note_status import NoteStatus
 from app.domain.enums.source_type import SourceType
+from app.domain.enums.user_role import UserRole
 from app.domain.schemas.credit import CreditInput
 from app.domain.schemas.media import MediaItem
 from app.domain.schemas.note import DraftNotePayload, NoteDetailOut, SubmissionRequest
@@ -34,6 +36,8 @@ from app.services.search import build_index_chunks
 
 router = APIRouter(prefix="/api", tags=["notes"])
 logger = logging.getLogger(__name__)
+_CURATOR_ROLES = frozenset({UserRole.CURATOR.value, UserRole.ADMIN.value})
+_submit_rate_limit = make_rate_limit_dependency(name="submit", max_requests=10, window_seconds=60.0)
 
 
 async def _load_film_credits(session: AsyncSession, film_id: str) -> list[CreditInput]:
@@ -89,10 +93,40 @@ async def _to_note_detail(session: AsyncSession, note: SceneNote) -> NoteDetailO
     )
 
 
+@router.get("/me")
+async def get_me(
+    user: AuthUser = Depends(get_current_user),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Return the signed-in user's server-controlled role and verified filmmaker link."""
+    profile = await session.get(Profile, user.user_id)
+    return {
+        "user_id": user.user_id,
+        "email": user.email,
+        "role": profile.role if profile is not None else UserRole.READER.value,
+        "verified_person_id": profile.verified_person_id if profile is not None else None,
+    }
+
+
+@router.get("/departments")
+async def list_department_counts(
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> dict[str, int]:
+    """Return counts of published Scene Notes per department for the Browse filter bar."""
+    stmt = (
+        select(SceneNote.department, func.count(SceneNote.id))
+        .where(SceneNote.status == NoteStatus.PUBLISHED.value)
+        .group_by(SceneNote.department)
+    )
+    rows = (await session.execute(stmt)).all()
+    return {str(dept): int(count) for dept, count in rows}
+
+
 @router.post("/submissions", status_code=status.HTTP_201_CREATED)
 async def create_submission(
     body: SubmissionRequest,
-    _user: AuthUser = Depends(get_current_user),  # noqa: B008
+    user: AuthUser = Depends(get_current_user),  # noqa: B008
+    _rl: None = Depends(_submit_rate_limit),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
@@ -128,6 +162,7 @@ async def create_submission(
         submitted_by_kind=body.submitted_by_kind,
         submitted_by_name=body.submitted_by_name,
         contributor_verified=False,
+        created_by_user_id=user.user_id,
     )
 
     config: Any = {"configurable": {"thread_id": note.id}}
@@ -165,10 +200,17 @@ async def create_submission(
 async def list_notes(
     department: Department | None = Query(default=None),  # noqa: B008
     budget_tier: BudgetTier | None = Query(default=None),  # noqa: B008
+    tag: str | None = Query(default=None, max_length=60),
+    sort: Literal["newest", "oldest", "title"] = Query(default="newest"),
     limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> list[dict[str, Any]]:
-    """List published Scene Notes newest first with optional filters."""
+    """List published Scene Notes with optional department, budget, tag, sort, and paging."""
+    clean_tag = tag.strip().lower() if tag and tag.strip() else None
+    bind = session.get_bind()
+    is_postgres = bind is not None and bind.dialect.name == "postgresql"
+
     stmt = (
         select(SceneNote, Film)
         .join(Film, SceneNote.film_id == Film.id)
@@ -178,9 +220,26 @@ async def list_notes(
         stmt = stmt.where(SceneNote.department == department.value)
     if budget_tier is not None:
         stmt = stmt.where(Film.budget_tier == budget_tier.value)
-    stmt = stmt.order_by(SceneNote.published_at.desc(), SceneNote.created_at.desc()).limit(limit)
+    if clean_tag is not None and is_postgres:
+        # Uses Postgres array containment (`@>`) so the GIN index on `tags` accelerates lookups.
+        stmt = stmt.where(SceneNote.tags.contains([clean_tag]))
 
-    rows = (await session.execute(stmt)).all()
+    if sort == "oldest":
+        stmt = stmt.order_by(SceneNote.published_at.asc(), SceneNote.created_at.asc())
+    elif sort == "title":
+        stmt = stmt.order_by(SceneNote.title.asc(), SceneNote.created_at.desc())
+    else:
+        stmt = stmt.order_by(SceneNote.published_at.desc(), SceneNote.created_at.desc())
+
+    # On Postgres push LIMIT/OFFSET straight into SQL; on SQLite filter JSON tags in Python first.
+    if is_postgres or clean_tag is None:
+        stmt = stmt.offset(offset).limit(limit)
+        rows = (await session.execute(stmt)).all()
+    else:
+        all_rows = (await session.execute(stmt)).all()
+        filtered = [pair for pair in all_rows if clean_tag in [t.lower() for t in pair[0].tags]]
+        rows = filtered[offset : offset + limit]
+
     return [
         {
             "id": note.id,
@@ -203,13 +262,21 @@ async def list_notes(
 @router.get("/notes/id/{note_id}/draft")
 async def get_note_draft(
     note_id: str,
-    _user: AuthUser = Depends(get_current_user),  # noqa: B008
+    user: AuthUser = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> dict[str, Any]:
-    """Return a draft or in-review Scene Note for human review and editing."""
+    """Return a draft or in-review Scene Note only to its owner or a curator/admin."""
     note = await session.get(SceneNote, note_id)
     if note is None:
         raise HTTPException(status_code=404, detail="Scene Note not found.")
+
+    if note.created_by_user_id != user.user_id:
+        profile = await session.get(Profile, user.user_id)
+        if profile is None or profile.role not in _CURATOR_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to view this draft.",
+            )
     quotes = [QuoteItem.model_validate(q) for q in note.quotes_json]
     mismatched = [q.quote for q in quotes if not q.verified]
     return {

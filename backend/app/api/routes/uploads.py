@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.api.auth import AuthUser, get_current_user
 from app.api.deps import AppServices, get_services
+from app.api.rate_limit import make_rate_limit_dependency
 from app.services.storage import (
     StorageNotConfiguredError,
     StorageUnavailableError,
@@ -14,6 +15,9 @@ from app.services.storage import (
 )
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
+_presign_rate_limit = make_rate_limit_dependency(
+    name="presign", max_requests=20, window_seconds=60.0
+)
 
 
 class PresignUploadRequest(BaseModel):
@@ -33,6 +37,7 @@ class PresignUploadResponse(BaseModel):
 async def presign_upload(
     body: PresignUploadRequest,
     _user: AuthUser = Depends(get_current_user),  # noqa: B008
+    _rl: None = Depends(_presign_rate_limit),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> PresignUploadResponse:
     """Validate file metadata and return a one-time direct upload URL."""
