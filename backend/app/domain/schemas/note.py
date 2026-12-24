@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.enums.budget_tier import BudgetTier
+from app.domain.enums.contributor_kind import ContributorKind
 from app.domain.enums.department import Department
 from app.domain.enums.note_status import NoteStatus
 from app.domain.enums.source_type import SourceType
@@ -38,6 +39,8 @@ class SubmissionRequest(BaseModel):
     source_text: str | None = None
     audio_storage_key: str | None = None
     media: list[MediaItem] = Field(default_factory=list)
+    submitted_by_kind: ContributorKind = ContributorKind.COMMUNITY
+    submitted_by_name: str | None = None
 
     @model_validator(mode="after")
     def _validate_matching_source(self) -> "SubmissionRequest":
@@ -74,6 +77,10 @@ class NoteDetailOut(BaseModel):
     source_type: SourceType
     source_url: str | None = None
     status: NoteStatus
+    submitted_by_kind: ContributorKind = ContributorKind.COMMUNITY
+    submitted_by_name: str | None = None
+    # True only when a curator confirms a filmmaker identity claim or publishes an editorial.
+    contributor_verified: bool = False
     film_title: str
     film_year: int | None = None
     budget_tier: BudgetTier

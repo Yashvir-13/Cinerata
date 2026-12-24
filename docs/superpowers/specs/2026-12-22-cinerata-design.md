@@ -117,18 +117,26 @@ FastAPI Backend (Python 3.12)
 - **`films`**: `id (uuid)`, `tmdb_id (int unique nullable)`, `title`, `year`, `poster_url (nullable)`, `film_url`, `source_embed_url`, `budget_tier (no_budget|low|indie|studio)`, `created_at`
 - **`people`**: `id (uuid)`, `tmdb_person_id (int unique nullable)`, `name`, `profile_url (nullable)`, `created_at` *(prevents `"C. Nolan"` vs `"Christopher Nolan"` duplicates)*
 - **`film_credits`**: `id (uuid)`, `film_id (fk)`, `person_id (fk)`, `role (director|editor|cinematographer|sound|cast|other)`, `character_name (nullable)`
-- **`scene_notes`**: `id (uuid)`, `slug (unique)`, `film_id (fk)`, `title`, `department (directing|editing|sound|lighting|camera|budget)`, `problem (text)`, `failed_attempt (text)`, `fix (text)`, `lesson (text)`, `tags (text[])`, `quotes_json (jsonb: [{quote, start_ms, end_ms, verified}])`, `media_json (jsonb: [{storage_key, kind: before|after|bts|clip, caption, start_ms}])`, `raw_transcript (text)`, `source_type (url|audio|text)`, `source_url (text)`, `status (draft|in_review|published)`, `published_at`, `created_at`
+- **`scene_notes`**: `id (uuid)`, `slug (unique)`, `film_id (fk)`, `title`, `department (directing|editing|sound|lighting|camera|budget)`, `problem (text)`, `failed_attempt (text)`, `fix (text)`, `lesson (text)`, `tags (text[])`, `quotes_json (jsonb: [{quote, start_ms, end_ms, verified}])`, `media_json (jsonb: [{storage_key, kind: before|after|bts|clip, caption, start_ms}])`, `raw_transcript (text)`, `source_type (url|audio|text)`, `source_url (text)`, `status (draft|in_review|published)`, `submitted_by_kind (filmmaker|community|editorial)`, `submitted_by_name (text nullable)`, `contributor_verified (bool default false)`, `published_at`, `created_at`
 - **`note_search_index`**: `id (uuid)`, `scene_note_id (fk)`, `chunk_kind (problem|failed_attempt|fix|lesson|quote)`, `content (text)`, `start_ms (int nullable)`, `tsv (tsvector)`, `embedding (vector(768))`
 - **LangGraph checkpoints**: Managed automatically via `AsyncPostgresSaver`.
+- **Planned (Task 7b — Auth & Roles):** `profiles` table (`user_id`, `role: reader|curator|admin`, `verified_person_id nullable`) backed by **Supabase Auth** (never store roles in user-editable `user_metadata`).
+- **Planned (v1.5 — Multi-film Essays):** separate `editorials` table linking to multiple `scene_notes`, keeping `scene_notes` clean for single-scene breakdowns.
 
 *Unique constraints on `films.tmdb_id` and `people.tmdb_person_id` (plus case-insensitive normalized lookup for unlisted indie entries) guarantee one canonical row per film or person. Note: TMDB is free for non-commercial use with attribution; commercial scaling later requires a TMDB commercial license.*
 
 ---
 
-## 6. Seed Content Strategy (First 15–20 Notes)
+## 6. Seed Content, Open Submissions & Filmmaker Verification
 
 - Curate **15–20 real breakdowns** from public indie filmmaker interviews, director Q&As, open films (e.g., Blender Open Movies), and public craft talks — **always linking back to and crediting the original creator and video/interview**.
+- **Anyone can submit** on `/submit` (after signing in via **Supabase Auth**): Browse, Search, and `/guide` stay 100% public with no login required.
+- **3 plain provenance/verification tiers** (never pretend a filmmaker submitted a curated interview):
+  - **`community`** (*"Added by community · Source verified"*): Anyone signed in referencing a real public interview or open film.
+  - **`editorial`** (*"Curated by Cinerata · Source verified"*): Team-curated breakdowns from public sources.
+  - **`filmmaker`**: Starts with `contributor_verified = false` until a human curator confirms real public proof (production-domain email, link-back/code from an official social/Vimeo/website, or direct DM confirmation).
 - Simultaneously launch **`/submit`** so indie directors, editors, DPs, and sound designers reached via cold DM can drop a 5-minute voice note or clip link and get a finished Scene Note page crediting their entire crew.
+- **Auth choice:** **Supabase Auth** (same project as Postgres & Storage, 50k MAU free, native RLS). Roles (`reader`, `curator`, `admin`) live in Postgres `profiles` or server-only `app_metadata` — never `user_metadata`.
 
 ---
 

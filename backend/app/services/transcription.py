@@ -1,6 +1,10 @@
 """Cloud transcription and caption fetch adapter implementing TranscriberProtocol."""
 
+import ipaddress
+import socket
 from collections.abc import Awaitable, Callable
+from typing import Self
+from urllib.parse import urlparse
 
 import httpx
 
@@ -48,6 +52,44 @@ class TranscriptionNotConfiguredError(TranscriptionUnavailableError):
 
 def _normalize_mime(content_type: str) -> str:
     return content_type.split(";", 1)[0].strip().lower()
+
+
+def _is_safe_public_url(url: str, *, resolve_dns: bool) -> bool:
+    """Block non-HTTP schemes, localhost, and private/internal IPs (SSRF protection)."""
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"}:
+        return False
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname or hostname == "localhost" or hostname.endswith((".localhost", ".local")):
+        return False
+
+    # Reject literal private, loopback, link-local (e.g. cloud metadata 169.254.169.254),
+    # multicast, and reserved IP addresses before making any outbound HTTP request.
+    try:
+        addr = ipaddress.ip_address(hostname)
+        return addr.is_global
+    except ValueError:
+        pass
+
+    if not resolve_dns:
+        return True
+
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        return False
+
+    resolved_ips = {info[4][0] for info in infos if info[4]}
+    if not resolved_ips:
+        return False
+    for raw_ip in resolved_ips:
+        try:
+            if not ipaddress.ip_address(raw_ip).is_global:
+                return False
+        except ValueError:
+            return False
+    return True
 
 
 def _extract_deepgram_transcript(payload: object) -> str:
@@ -102,7 +144,7 @@ class CloudTranscriber:
         http_client: httpx.AsyncClient | None = None,
         caption_fetcher: CaptionFetcher | None = None,
         audio_fetcher: AudioFetcher | None = None,
-    ) -> "CloudTranscriber":
+    ) -> Self:
         return cls(
             groq_api_key=settings.groq_api_key,
             deepgram_api_key=settings.deepgram_api_key,
@@ -135,7 +177,8 @@ class CloudTranscriber:
 
     async def _ingest_url(self, raw_url: str) -> str:
         url = raw_url.strip()
-        if not url.startswith(("http://", "https://")):
+        resolve_dns = self._http_client is None and self._caption_fetcher is None
+        if not _is_safe_public_url(url, resolve_dns=resolve_dns):
             raise UnreadableSourceError(UNREADABLE_URL_MESSAGE)
 
         if self._caption_fetcher is not None:
@@ -148,15 +191,16 @@ class CloudTranscriber:
             return transcript
 
         try:
+            # Disable redirects so a public link cannot bounce us to an internal IP.
             if self._http_client is not None:
-                response = await self._http_client.get(url, timeout=10.0)
+                response = await self._http_client.get(url, timeout=10.0, follow_redirects=False)
             else:
                 async with httpx.AsyncClient() as client:
-                    response = await client.get(url, timeout=10.0)
+                    response = await client.get(url, timeout=10.0, follow_redirects=False)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             raise UnreadableSourceError(UNREADABLE_URL_MESSAGE) from exc
 
-        if response.status_code >= 400:
+        if response.status_code >= 300:
             raise UnreadableSourceError(UNREADABLE_URL_MESSAGE)
 
         content_type = _normalize_mime(response.headers.get("content-type", ""))

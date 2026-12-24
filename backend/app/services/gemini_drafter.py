@@ -1,9 +1,10 @@
 """Gemini REST drafter converting raw transcripts into strict DraftNotePayload JSON."""
 
+import logging
 import re
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Self
 
 import httpx
 from pydantic import ValidationError
@@ -12,6 +13,8 @@ from app.config import Settings
 from app.domain.enums.department import Department
 from app.domain.schemas.note import DraftNotePayload
 from app.services.http_retry import request_with_retry
+
+logger = logging.getLogger(__name__)
 
 DRAFTING_UNAVAILABLE_MESSAGE = (
     "Could not draft this note right now. Your transcript is saved as a draft so you can retry."
@@ -111,7 +114,7 @@ class GeminiNoteDrafter:
         *,
         http_client: httpx.AsyncClient | None = None,
         trace_callback: TraceCallback | None = None,
-    ) -> "GeminiNoteDrafter":
+    ) -> Self:
         return cls(
             api_key=settings.gemini_api_key,
             http_client=http_client,
@@ -175,14 +178,18 @@ class GeminiNoteDrafter:
             ) from exc
 
         if self._trace_callback is not None:
-            self._trace_callback(
-                {
-                    "provider": "gemini",
-                    "model": self._model,
-                    "latency_ms": latency_ms,
-                    "is_retry": bool(flagged_quotes),
-                    "quote_count": len(draft.quotes),
-                }
-            )
+            # Telemetry must be best-effort: never break a successful draft if tracing fails.
+            try:
+                self._trace_callback(
+                    {
+                        "provider": "gemini",
+                        "model": self._model,
+                        "latency_ms": latency_ms,
+                        "is_retry": bool(flagged_quotes),
+                        "quote_count": len(draft.quotes),
+                    }
+                )
+            except Exception:
+                logger.warning("Trace callback failed for Gemini draft.", exc_info=True)
 
         return draft

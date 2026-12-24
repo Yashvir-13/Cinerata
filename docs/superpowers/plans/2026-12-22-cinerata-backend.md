@@ -243,6 +243,13 @@
 
 ---
 
+### Task 7b: Supabase Auth JWT Verification & Curator Guard
+
+- **Why:** Keep `/`, `/notes/[slug]`, `/search`, and `/guide` 100% public while requiring Supabase Auth sign-in for `/submit` and `curator`/`admin` role (from Postgres `profiles` or server-only `app_metadata`, **never** `user_metadata`) for `/approve` and filmmaker identity claim verification.
+- **Scope:** FastAPI dependencies (`get_current_user`, `require_curator`), `profiles` table migration (`user_id`, `role`, `verified_person_id`), and unit tests verifying `401` / `403` / allowed requests.
+
+---
+
 ### Task 8: Eval Harness (`evals/`), CI Workflow & README
 
 **Files:**

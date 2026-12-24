@@ -3,11 +3,12 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
 from app.db.models.base import Base, JSONBType, StringArrayType, new_uuid, utc_now
+from app.domain.enums.contributor_kind import ContributorKind
 from app.domain.enums.department import Department
 from app.domain.enums.note_status import NoteStatus
 from app.domain.enums.source_type import SourceType
@@ -16,6 +17,7 @@ from app.domain.enums.source_type import SourceType
 _DEPT_VALUES = ", ".join(f"'{item.value}'" for item in Department)
 _SOURCE_VALUES = ", ".join(f"'{item.value}'" for item in SourceType)
 _STATUS_VALUES = ", ".join(f"'{item.value}'" for item in NoteStatus)
+_CONTRIBUTOR_VALUES = ", ".join(f"'{item.value}'" for item in ContributorKind)
 
 
 class SceneNote(Base):
@@ -26,6 +28,10 @@ class SceneNote(Base):
         CheckConstraint(f"department IN ({_DEPT_VALUES})", name="department_valid"),
         CheckConstraint(f"source_type IN ({_SOURCE_VALUES})", name="source_type_valid"),
         CheckConstraint(f"status IN ({_STATUS_VALUES})", name="status_valid"),
+        CheckConstraint(
+            f"submitted_by_kind IN ({_CONTRIBUTOR_VALUES})",
+            name="submitted_by_kind_valid",
+        ),
         Index("ix_scene_notes_department_status", "department", "status"),
     )
 
@@ -56,6 +62,13 @@ class SceneNote(Base):
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Every new note starts as draft until quote checks run and a human clicks Approve & Publish.
     status: Mapped[str] = mapped_column(Text, nullable=False, default=NoteStatus.DRAFT.value)
+    # Tracks who added the note (distinct from who made the film in film_credits).
+    submitted_by_kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default=ContributorKind.COMMUNITY.value
+    )
+    submitted_by_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Never self-verified: stays False until a curator checks proof of filmmaker identity.
+    contributor_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

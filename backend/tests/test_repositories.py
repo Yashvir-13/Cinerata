@@ -19,6 +19,7 @@ from app.db.repositories import (
 from app.domain.enums import (
     BudgetTier,
     ChunkKind,
+    ContributorKind,
     CreditRole,
     Department,
     NoteStatus,
@@ -238,3 +239,58 @@ class TestSceneNoteLifecycle:
 
         listed = await list_published_notes(db_session, department=Department.LIGHTING)
         assert [row.id for row in listed] == [note_one.id]
+
+    async def test_create_scene_note_persists_contributor_provenance_safely(
+        self, db_session: AsyncSession
+    ) -> None:
+        film = await upsert_canonical_film(
+            db_session,
+            FilmInput(title="Harbor Line", year=2024, budget_tier=BudgetTier.LOW),
+        )
+        # Defaults to community and unverified.
+        default_note = await create_scene_note(
+            db_session,
+            film_id=film.id,
+            draft=_sample_draft("Default provenance"),
+            raw_transcript="Transcript.",
+            source_type=SourceType.TEXT,
+            source_url=None,
+            media=[],
+        )
+        # Self-claimed filmmaker stays unverified until a curator confirms identity.
+        claimed_note = await create_scene_note(
+            db_session,
+            film_id=film.id,
+            draft=_sample_draft("Claimed filmmaker"),
+            raw_transcript="Transcript.",
+            source_type=SourceType.TEXT,
+            source_url=None,
+            media=[],
+            submitted_by_kind=ContributorKind.FILMMAKER,
+            submitted_by_name="Priya Nair",
+        )
+        editorial_note = await create_scene_note(
+            db_session,
+            film_id=film.id,
+            draft=_sample_draft("Editorial note"),
+            raw_transcript="Transcript.",
+            source_type=SourceType.URL,
+            source_url="https://example.com/qa",
+            media=[],
+            submitted_by_kind=ContributorKind.EDITORIAL,
+            submitted_by_name="Cinerata",
+            contributor_verified=True,
+        )
+        await db_session.commit()
+
+        assert default_note.submitted_by_kind == ContributorKind.COMMUNITY.value
+        assert default_note.submitted_by_name is None
+        assert default_note.contributor_verified is False
+
+        assert claimed_note.submitted_by_kind == ContributorKind.FILMMAKER.value
+        assert claimed_note.submitted_by_name == "Priya Nair"
+        assert claimed_note.contributor_verified is False
+
+        assert editorial_note.submitted_by_kind == ContributorKind.EDITORIAL.value
+        assert editorial_note.submitted_by_name == "Cinerata"
+        assert editorial_note.contributor_verified is True

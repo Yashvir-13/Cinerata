@@ -1,7 +1,7 @@
 """Shared bounded-retry helper for external cloud API calls."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import httpx
 
@@ -10,7 +10,7 @@ RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 async def request_with_retry(
     *,
-    send: Callable[[httpx.AsyncClient], "asyncio.Future[httpx.Response] | object"],
+    send: Callable[[httpx.AsyncClient], Awaitable[httpx.Response]],
     http_client: httpx.AsyncClient | None,
     max_retries: int,
     retry_delay_s: float,
@@ -25,12 +25,10 @@ async def request_with_retry(
     for attempt in range(max_retries + 1):
         try:
             if http_client is not None:
-                coro = send(http_client)
-                response: httpx.Response = await coro  # type: ignore[misc]
+                response = await send(http_client)
             else:
                 async with httpx.AsyncClient() as client:
-                    coro = send(client)
-                    response = await coro  # type: ignore[misc]
+                    response = await send(client)
 
             if response.status_code in RETRYABLE_STATUS_CODES:
                 last_error = error_factory(f"Upstream returned HTTP {response.status_code}.")

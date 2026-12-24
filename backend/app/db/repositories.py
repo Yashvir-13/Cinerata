@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Film, FilmCredit, NoteSearchIndex, Person, SceneNote
 from app.db.models.base import utc_now
 from app.domain.enums.budget_tier import BudgetTier
+from app.domain.enums.contributor_kind import ContributorKind
 from app.domain.enums.department import Department
 from app.domain.enums.note_status import NoteStatus
 from app.domain.enums.source_type import SourceType
@@ -203,9 +204,13 @@ async def create_scene_note(
     source_url: str | None,
     media: Sequence[MediaItem],
     status: NoteStatus = NoteStatus.DRAFT,
+    submitted_by_kind: ContributorKind = ContributorKind.COMMUNITY,
+    submitted_by_name: str | None = None,
+    contributor_verified: bool = False,
 ) -> SceneNote:
     """Persist a new Scene Note draft with a unique URL slug."""
     slug = await _generate_unique_slug(session, draft.title)
+    clean_contributor = submitted_by_name.strip() if submitted_by_name else None
     note = SceneNote(
         slug=slug,
         film_id=film_id,
@@ -222,6 +227,11 @@ async def create_scene_note(
         source_type=source_type.value,
         source_url=source_url,
         status=status.value,
+        submitted_by_kind=submitted_by_kind.value,
+        submitted_by_name=clean_contributor or None,
+        # Default stays False even when submitted_by_kind is "filmmaker" so nobody
+        # can self-assign a verified badge without a curator check.
+        contributor_verified=contributor_verified,
     )
     session.add(note)
     await session.flush()

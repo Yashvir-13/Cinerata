@@ -7,6 +7,7 @@ from app.config import Settings
 from app.domain.enums import (
     BudgetTier,
     ChunkKind,
+    ContributorKind,
     CreditRole,
     Department,
     MediaKind,
@@ -78,6 +79,7 @@ class TestEnums:
             "lesson",
             "quote",
         }
+        assert {k.value for k in ContributorKind} == {"filmmaker", "community", "editorial"}
 
 
 class TestTimestamps:
@@ -153,6 +155,8 @@ class TestSchemas:
             source_text="We used one lamp on the landing.",
         )
         assert req.film.title == "Harbor Line"
+        assert req.submitted_by_kind == ContributorKind.COMMUNITY
+        assert req.submitted_by_name is None
 
         note = NoteDetailOut(
             id="00000000-0000-0000-0000-000000000001",
@@ -169,6 +173,9 @@ class TestSchemas:
             source_type=SourceType.TEXT,
             source_url=None,
             status=NoteStatus.PUBLISHED,
+            submitted_by_kind=ContributorKind.EDITORIAL,
+            submitted_by_name="Cinerata",
+            contributor_verified=True,
             film_title="Harbor Line",
             film_year=2024,
             budget_tier=BudgetTier.LOW,
@@ -223,6 +230,17 @@ class TestSchemas:
                 source_url=source_url,
                 source_text=source_text,
                 audio_storage_key=audio_storage_key,
+            )
+
+    def test_submission_request_rejects_invalid_contributor_kind(self) -> None:
+        with pytest.raises(ValidationError):
+            SubmissionRequest.model_validate(
+                {
+                    "film": {"title": "Harbor Line", "year": 2024},
+                    "source_type": "text",
+                    "source_text": "We bounced light off a sheet.",
+                    "submitted_by_kind": "anonymous_bot",
+                }
             )
 
 

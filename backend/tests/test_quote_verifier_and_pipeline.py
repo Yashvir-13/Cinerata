@@ -8,6 +8,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
+from app.config import Settings
 from app.domain.enums import Department, NoteStatus, SourceType
 from app.domain.schemas import DraftNotePayload, QuoteItem
 from app.pipeline.graph import build_intake_graph
@@ -159,6 +160,124 @@ class TestCloudTranscriber:
             source_url="https://youtube.com/watch?v=abc123",
         )
         assert result == "Captions from https://youtube.com/watch?v=abc123"
+
+    @pytest.mark.parametrize(
+        "unsafe_url",
+        [
+            "http://127.0.0.1:8000/secret",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://localhost/admin",
+            "http://10.0.0.5/internal",
+            "http://192.168.1.1/router",
+            "http://printer.local/status",
+            "http://[::1]:8000/secret",
+        ],
+    )
+    async def test_blocks_ssrf_private_and_loopback_urls(self, unsafe_url: str) -> None:
+        called = False
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal called
+            called = True
+            return httpx.Response(200, text="should never be fetched")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            transcriber = CloudTranscriber(http_client=client)
+            with pytest.raises(UnreadableSourceError, match=UNREADABLE_URL_MESSAGE):
+                await transcriber.transcribe(source_type=SourceType.URL, source_url=unsafe_url)
+
+        assert called is False
+
+    async def test_url_does_not_follow_redirect_to_private_host(self) -> None:
+        requested_urls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requested_urls.append(str(request.url))
+            return httpx.Response(
+                302,
+                headers={"location": "http://127.0.0.1:8000/internal"},
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            transcriber = CloudTranscriber(http_client=client)
+            with pytest.raises(UnreadableSourceError, match=UNREADABLE_URL_MESSAGE):
+                await transcriber.transcribe(
+                    source_type=SourceType.URL,
+                    source_url="https://example.com/captions.txt",
+                )
+
+        assert requested_urls == ["https://example.com/captions.txt"]
+
+    async def test_empty_text_raises_unreadable_source_error(self) -> None:
+        transcriber = CloudTranscriber()
+        with pytest.raises(UnreadableSourceError, match="empty"):
+            await transcriber.transcribe(source_type=SourceType.TEXT, source_text="   ")
+
+    async def test_audio_without_audio_fetcher_raises_unavailable(self) -> None:
+        transcriber = CloudTranscriber(groq_api_key="groq-secret")
+        with pytest.raises(TranscriptionUnavailableError, match="saved as a draft"):
+            await transcriber.transcribe(
+                source_type=SourceType.AUDIO,
+                audio_storage_key="voice_note/memo.mp3",
+            )
+
+    async def test_deepgram_retries_on_503_and_exhausts_429(self) -> None:
+        attempts = 0
+
+        def retry_handler(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return httpx.Response(503, json={"error": "busy"})
+            return httpx.Response(
+                200,
+                json={"results": {"channels": [{"alternatives": [{"transcript": "Ok."}]}]}},
+            )
+
+        async def fake_audio(storage_key: str) -> tuple[bytes, str]:
+            return b"wav-bytes", "audio/wav"
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(retry_handler)) as client:
+            transcriber = CloudTranscriber(
+                deepgram_api_key="dg-secret",
+                http_client=client,
+                audio_fetcher=fake_audio,
+                max_retries=2,
+            )
+            assert (
+                await transcriber.transcribe(
+                    source_type=SourceType.AUDIO,
+                    audio_storage_key="voice_note/memo.wav",
+                )
+                == "Ok."
+            )
+        assert attempts == 2
+
+        attempts = 0
+
+        def limit_handler(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            return httpx.Response(429, json={"error": "rate limit"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(limit_handler)) as client:
+            transcriber = CloudTranscriber(
+                deepgram_api_key="dg-secret",
+                http_client=client,
+                audio_fetcher=fake_audio,
+                max_retries=2,
+            )
+            with pytest.raises(TranscriptionUnavailableError, match="saved as a draft"):
+                await transcriber.transcribe(
+                    source_type=SourceType.AUDIO,
+                    audio_storage_key="voice_note/memo.wav",
+                )
+        assert attempts == 3
+
+    def test_from_settings_reads_transcription_keys(self) -> None:
+        settings = Settings(_env_file=None, groq_api_key="groq-test", deepgram_api_key="dg-test")
+        transcriber = CloudTranscriber.from_settings(settings)
+        assert isinstance(transcriber, CloudTranscriber)
 
     async def test_audio_uses_groq_and_retries_on_503(self) -> None:
         attempts = 0
@@ -386,6 +505,32 @@ class TestGeminiNoteDrafter:
         drafter = GeminiNoteDrafter(api_key="")
         with pytest.raises(DraftingNotConfiguredError, match="not configured"):
             await drafter.draft(raw_transcript="Sample transcript.")
+
+    async def test_failing_trace_callback_does_not_break_draft(self) -> None:
+        draft_json = _sample_draft().model_dump_json()
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200, json={"candidates": [{"content": {"parts": [{"text": draft_json}]}}]}
+            )
+
+        def broken_trace(event: dict[str, Any]) -> None:
+            raise RuntimeError("langfuse down")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            drafter = GeminiNoteDrafter(
+                api_key="gem-secret",
+                http_client=client,
+                trace_callback=broken_trace,
+            )
+            result = await drafter.draft(raw_transcript="Sample transcript.")
+
+        assert result.title == "One lamp night interior"
+
+    def test_from_settings_reads_gemini_key(self) -> None:
+        settings = Settings(_env_file=None, gemini_api_key="gem-test")
+        drafter = GeminiNoteDrafter.from_settings(settings)
+        assert isinstance(drafter, GeminiNoteDrafter)
 
 
 class _FakeTranscriber:
