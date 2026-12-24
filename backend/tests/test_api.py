@@ -1,19 +1,29 @@
 """Integration tests for FastAPI REST routes and idempotent seed script."""
 
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
+import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import MemorySaver
 from scripts.seed_notes import seed_from_entries
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.api.auth import SupabaseJwtVerifier
 from app.api.deps import AppServices, get_services
-from app.db.models import Base
+from app.db.models import Base, Profile
 from app.db.repositories import upsert_canonical_film, upsert_canonical_person
 from app.db.session import get_db_session
-from app.domain.enums import BudgetTier, ContributorKind, CreditRole, Department, NoteStatus
+from app.domain.enums import (
+    BudgetTier,
+    ContributorKind,
+    CreditRole,
+    Department,
+    NoteStatus,
+    UserRole,
+)
 from app.domain.enums.source_type import SourceType
 from app.domain.schemas import CreditInput, DraftNotePayload, FilmInput, QuoteItem
 from app.main import create_app
@@ -111,6 +121,23 @@ class _FakeEmbedder:
         return [1.0, 0.0, 0.0]
 
 
+_TEST_JWT_SECRET = "api-test-jwt-secret-key-at-least-32-bytes"
+
+
+def _auth_headers(sub: str = "curator-test") -> dict[str, str]:
+    token = jwt.encode(
+        {
+            "sub": sub,
+            "email": f"{sub}@example.com",
+            "aud": "authenticated",
+            "exp": int(time.time()) + 3600,
+        },
+        _TEST_JWT_SECRET,
+        algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture
 async def api_env() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -118,6 +145,10 @@ async def api_env() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[Async
         await conn.run_sync(Base.metadata.create_all)
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        session.add(Profile(user_id="curator-test", role=UserRole.CURATOR.value))
+        await session.commit()
+
     transcriber = _FakeTranscriber()
     drafter = _FakeDrafter()
     checkpointer = MemorySaver()
@@ -133,6 +164,7 @@ async def api_env() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[Async
             deps=_make_deps(transcriber, drafter),
             checkpointer=checkpointer,
         ),
+        jwt_verifier=SupabaseJwtVerifier(jwt_secret=_TEST_JWT_SECRET),
     )
 
     app = create_app()
@@ -202,6 +234,7 @@ class TestUploadPresignRoute:
                 "size_bytes": 1024,
                 "purpose": "image",
             },
+            headers=_auth_headers(),
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -226,6 +259,7 @@ class TestUploadPresignRoute:
                 "size_bytes": 500,
                 "purpose": "image",
             },
+            headers=_auth_headers(),
         )
         assert resp.status_code == 400
         assert "detail" in resp.json()
@@ -253,6 +287,7 @@ class TestSubmissionApproveBrowseSearchFlow:
                 "submitted_by_kind": ContributorKind.FILMMAKER.value,
                 "submitted_by_name": "Priya Nair",
             },
+            headers=_auth_headers(),
         )
         assert submit.status_code == 201
         created = submit.json()
@@ -260,7 +295,9 @@ class TestSubmissionApproveBrowseSearchFlow:
         assert created["status"] == NoteStatus.IN_REVIEW.value
         assert created["contributor_verified"] is False
 
-        draft_resp = await client.get(f"/api/notes/id/{note_id}/draft")
+        draft_resp = await client.get(
+            f"/api/notes/id/{note_id}/draft", headers=_auth_headers()
+        )
         assert draft_resp.status_code == 200
         draft_data = draft_resp.json()
         assert draft_data["quotes"][0]["verified"] is True
@@ -275,7 +312,11 @@ class TestSubmissionApproveBrowseSearchFlow:
             "tags": draft_data["tags"],
             "quotes": draft_data["quotes"],
         }
-        approve = await client.post(f"/api/notes/id/{note_id}/approve", json=approve_payload)
+        approve = await client.post(
+            f"/api/notes/id/{note_id}/approve",
+            json=approve_payload,
+            headers=_auth_headers(),
+        )
         assert approve.status_code == 200
         published = approve.json()
         slug = published["slug"]

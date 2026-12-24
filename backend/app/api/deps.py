@@ -1,7 +1,7 @@
 """Shared FastAPI service container with one pooled httpx.AsyncClient."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 from fastapi import Request
@@ -27,6 +27,12 @@ from app.services.tmdb import TmdbLookupClient
 from app.services.transcription import CloudTranscriber
 
 
+class JwtVerifierProtocol(Protocol):
+    """Verifies a bearer token and returns an AuthUser-like object."""
+
+    def verify_token(self, token: str) -> Any: ...
+
+
 @dataclass(frozen=True)
 class AppServices:
     """Swappable service bundle attached once to app.state during FastAPI lifespan."""
@@ -39,18 +45,25 @@ class AppServices:
     reranker: RerankerProtocol | None
     checkpointer: BaseCheckpointSaver[Any]
     intake_graph: CompiledStateGraph[Any, Any, Any, Any]
+    jwt_verifier: JwtVerifierProtocol
 
 
 def build_default_services(settings: Settings, http_client: httpx.AsyncClient) -> AppServices:
     """Wire concrete cloud services around a single shared httpx.AsyncClient pool."""
     # Reusing one AsyncClient across TMDB, Storage, STT, Gemini, and reranker avoids
     # repeating TCP/TLS handshakes on every request.
+    from app.api.auth import SupabaseJwtVerifier
+
     tmdb_lookup = TmdbLookupClient(api_key=settings.tmdb_api_key, http_client=http_client)
     storage = SupabaseStorageService.from_settings(settings, http_client=http_client)
     transcriber = CloudTranscriber.from_settings(settings, http_client=http_client)
     drafter = GeminiNoteDrafter.from_settings(settings, http_client=http_client)
     embedder = GeminiEmbedder.from_settings(settings, http_client=http_client)
     reranker = OptionalApiReranker.from_settings(settings, http_client=http_client)
+    jwt_verifier = SupabaseJwtVerifier(
+        jwt_secret=settings.supabase_jwt_secret,
+        supabase_url=settings.supabase_url,
+    )
     checkpointer: BaseCheckpointSaver[Any] = MemorySaver()
     intake_graph = build_intake_graph(
         IntakeDeps(transcriber=transcriber, drafter=drafter),
@@ -65,6 +78,7 @@ def build_default_services(settings: Settings, http_client: httpx.AsyncClient) -
         reranker=reranker,
         checkpointer=checkpointer,
         intake_graph=intake_graph,
+        jwt_verifier=jwt_verifier,
     )
 
 

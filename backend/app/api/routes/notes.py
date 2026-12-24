@@ -8,12 +8,12 @@ from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.auth import AuthUser, get_current_user, require_curator
 from app.api.deps import AppServices, get_services
 from app.db.models import Film, FilmCredit, Person, SceneNote
 from app.db.repositories import (
     create_scene_note,
     get_note_by_slug,
-    list_published_notes,
     publish_scene_note,
     upsert_canonical_film,
     upsert_film_credits,
@@ -92,6 +92,7 @@ async def _to_note_detail(session: AsyncSession, note: SceneNote) -> NoteDetailO
 @router.post("/submissions", status_code=status.HTTP_201_CREATED)
 async def create_submission(
     body: SubmissionRequest,
+    _user: AuthUser = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
@@ -168,34 +169,41 @@ async def list_notes(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> list[dict[str, Any]]:
     """List published Scene Notes newest first with optional filters."""
-    notes = await list_published_notes(
-        session, department=department, budget_tier=budget_tier, limit=limit
+    stmt = (
+        select(SceneNote, Film)
+        .join(Film, SceneNote.film_id == Film.id)
+        .where(SceneNote.status == NoteStatus.PUBLISHED.value)
     )
-    items: list[dict[str, Any]] = []
-    for note in notes:
-        film = await session.get(Film, note.film_id)
-        items.append(
-            {
-                "id": note.id,
-                "slug": note.slug,
-                "title": note.title,
-                "department": note.department,
-                "problem": note.problem,
-                "tags": list(note.tags),
-                "film_title": film.title if film else "",
-                "film_year": film.year if film else None,
-                "budget_tier": film.budget_tier if film else None,
-                "submitted_by_kind": note.submitted_by_kind,
-                "contributor_verified": note.contributor_verified,
-                "published_at": note.published_at,
-            }
-        )
-    return items
+    if department is not None:
+        stmt = stmt.where(SceneNote.department == department.value)
+    if budget_tier is not None:
+        stmt = stmt.where(Film.budget_tier == budget_tier.value)
+    stmt = stmt.order_by(SceneNote.published_at.desc(), SceneNote.created_at.desc()).limit(limit)
+
+    rows = (await session.execute(stmt)).all()
+    return [
+        {
+            "id": note.id,
+            "slug": note.slug,
+            "title": note.title,
+            "department": note.department,
+            "problem": note.problem,
+            "tags": list(note.tags),
+            "film_title": film.title,
+            "film_year": film.year,
+            "budget_tier": film.budget_tier,
+            "submitted_by_kind": note.submitted_by_kind,
+            "contributor_verified": note.contributor_verified,
+            "published_at": note.published_at,
+        }
+        for note, film in rows
+    ]
 
 
 @router.get("/notes/id/{note_id}/draft")
 async def get_note_draft(
     note_id: str,
+    _user: AuthUser = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> dict[str, Any]:
     """Return a draft or in-review Scene Note for human review and editing."""
@@ -224,10 +232,30 @@ async def get_note_draft(
     }
 
 
+@router.post("/notes/id/{note_id}/verify-contributor")
+async def verify_note_contributor(
+    note_id: str,
+    _curator: AuthUser = Depends(require_curator),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Mark a Scene Note contributor verified after a curator checks real proof."""
+    note = await session.get(SceneNote, note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Scene Note not found.")
+    note.contributor_verified = True
+    await session.commit()
+    return {
+        "id": note.id,
+        "submitted_by_kind": note.submitted_by_kind,
+        "contributor_verified": note.contributor_verified,
+    }
+
+
 @router.post("/notes/id/{note_id}/approve", response_model=NoteDetailOut)
 async def approve_note(
     note_id: str,
     body: DraftNotePayload,
+    _curator: AuthUser = Depends(require_curator),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> NoteDetailOut:

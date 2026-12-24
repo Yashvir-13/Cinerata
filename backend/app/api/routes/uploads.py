@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
+from app.api.auth import AuthUser, get_current_user
 from app.api.deps import AppServices, get_services
 from app.services.storage import (
     StorageNotConfiguredError,
@@ -31,6 +32,7 @@ class PresignUploadResponse(BaseModel):
 @router.post("/presign", response_model=PresignUploadResponse)
 async def presign_upload(
     body: PresignUploadRequest,
+    _user: AuthUser = Depends(get_current_user),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> PresignUploadResponse:
     """Validate file metadata and return a one-time direct upload URL."""

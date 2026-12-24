@@ -8,6 +8,7 @@ from app.domain.enums.department import Department
 from app.domain.enums.media_kind import MediaKind
 from app.domain.enums.note_status import NoteStatus
 from app.domain.enums.source_type import SourceType
+from app.domain.enums.user_role import UserRole
 
 __all__ = [
     "BudgetTier",
@@ -18,4 +19,5 @@ __all__ = [
     "MediaKind",
     "NoteStatus",
     "SourceType",
+    "UserRole",
 ]

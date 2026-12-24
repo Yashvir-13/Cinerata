@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:password@localhost:5432/cinerata"
     supabase_url: str = ""
     supabase_service_key: str = ""
+    supabase_jwt_secret: str = ""
     supabase_storage_bucket: str = "cinerata-media"
 
     tmdb_api_key: str = ""
