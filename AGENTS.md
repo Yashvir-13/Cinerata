@@ -27,3 +27,8 @@
 ## Collaboration & Code Comments
 - Add short, plain-English `#` comments in code explaining *why* non-obvious helpers, types, or database tricks exist so the code is easy to read and learn from.
 - After completing a task, briefly explain what was built and how the pieces connect (avoid rushing past concepts silently).
+
+## Local Architecture Vault (Obsidian)
+- Whenever we add features, change system behavior or flows, or make design/architecture decisions, keep the local Obsidian vault in `docs/architecture/` up to date (build status in `00 - Start Here.md`, relevant C4/flow/ER diagrams, `05 - Glossary & Design Decisions.md`, and `Cinerata System Map.canvas`).
+- Keep `docs/architecture/` and `.obsidian/` in `.gitignore` — never commit or push the Obsidian vault.
+- When editing Mermaid diagrams in `docs/architecture/`, avoid reserved node IDs (like `graph`, `end`, `subgraph`, `class`) and keep canvas layouts spaced out with zero overlaps.
