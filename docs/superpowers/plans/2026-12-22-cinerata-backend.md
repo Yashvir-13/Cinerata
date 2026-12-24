@@ -170,18 +170,18 @@
 - Consumes: `providers.py`, `DraftNotePayload`, `QuoteItem`, `SourceType`.
 - Produces: `verify_quotes(quotes: list[QuoteItem], raw_transcript: str) -> tuple[list[QuoteItem], list[str]]`; `CloudTranscriber`, `GeminiNoteDrafter`; `build_intake_graph(deps, checkpointer) -> CompiledStateGraph` with exact 4 nodes: `ingest_source`, `draft_note`, `verify_quotes`, `human_review` (`langgraph.types.interrupt`).
 
-- [ ] **Step 1: Write failing tests in `backend/tests/test_quote_verifier_and_pipeline.py`**
+- [x] **Step 1: Write failing tests in `backend/tests/test_quote_verifier_and_pipeline.py`**
   - Verify quote normalization *(Review Focus #2)*: matches exact quote and quote differing only by punctuation/casing/extra spaces; flags fabricated quote `verified=False` and returns it in `mismatched`.
   - Verify graph pauses at `human_review` (`MemorySaver`), retries `draft_note` **at most once** when quotes fail verification, preserves `verified=False` for human inspection, and resumes to publish without re-transcribing.
   - Verify unreadable URL *(Review Focus #5)* and HTTP 429 from transcription/Gemini *(Review Focus #4)* save raw input as `status="draft"` with a plain-English retry message (`"Could not read this link. Paste the transcript or upload a short voice note instead."`).
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
   - Run: `pytest backend/tests/test_quote_verifier_and_pipeline.py -v`
   - Expected: FAIL.
-- [ ] **Step 3: Implement `quote_verifier.py`, `transcription.py` (URL caption fetch fallback + Deepgram/Groq Whisper), `gemini_drafter.py` (strict JSON/Pydantic output + optional Langfuse callback), `state.py`, and `graph.py`**
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 3: Implement `quote_verifier.py`, `transcription.py` (URL caption fetch fallback + Deepgram/Groq Whisper), `gemini_drafter.py` (strict JSON/Pydantic output + optional Langfuse callback), `state.py`, and `graph.py`**
+- [x] **Step 4: Run test to verify pass**
   - Run: `pytest backend/tests/test_quote_verifier_and_pipeline.py -v`
   - Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - Run: `git add backend/app/services/transcription.py backend/app/services/gemini_drafter.py backend/app/services/quote_verifier.py backend/app/pipeline backend/tests/test_quote_verifier_and_pipeline.py; git commit -m "feat(backend): add quote verifier and 4-step LangGraph intake workflow"`
 
 ---
