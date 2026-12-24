@@ -1,7 +1,7 @@
 """Publish verified real Scene Notes from public Blender Open Movie interviews.
 
 Every quote in this script comes verbatim from a real public interview or creator page,
-with exact source links and real CC-BY / CC BY-SA frames stored in frontend/public/images/open-movies.
+with exact source links and real CC-BY / CC BY-SA frames in `frontend/public/images/open-movies`.
 """
 
 import asyncio
@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db.models import Film, SceneNote
+from app.db.models import SceneNote
 from app.db.repositories import (
     create_scene_note,
     publish_scene_note,
@@ -95,7 +95,9 @@ VERIFIED_NOTES: list[dict[str, Any]] = [
             {
                 "storage_key": "/images/open-movies/cosmos_laundromat_franck.jpg",
                 "kind": MediaKind.AFTER,
-                "caption": "Cosmos Laundromat (2015) — Franck on the island, CC BY 3.0 Blender Foundation",
+                "caption": (
+                    "Cosmos Laundromat (2015) — Franck on the island, CC BY 3.0 Blender Foundation"
+                ),
             }
         ],
     },
@@ -175,7 +177,11 @@ VERIFIED_NOTES: list[dict[str, Any]] = [
         "credits": [
             {"name": "Colin Levy", "role": CreditRole.DIRECTOR, "job_title": "Director"},
             {"name": "Esther Wouda", "role": CreditRole.WRITER, "job_title": "Writer"},
-            {"name": "David Revoy", "role": CreditRole.PRODUCTION_DESIGN, "job_title": "Art Director"},
+            {
+                "name": "David Revoy",
+                "role": CreditRole.PRODUCTION_DESIGN,
+                "job_title": "Art Director",
+            },
             {"name": "Ton Roosendaal", "role": CreditRole.PRODUCER, "job_title": "Producer"},
         ],
         "department": Department.DIRECTING,
@@ -230,7 +236,11 @@ VERIFIED_NOTES: list[dict[str, Any]] = [
         },
         "credits": [
             {"name": "Ian Hubert", "role": CreditRole.DIRECTOR, "job_title": "Director / Writer"},
-            {"name": "Joris Kerbosch", "role": CreditRole.CINEMATOGRAPHER, "job_title": "Director of Photography"},
+            {
+                "name": "Joris Kerbosch",
+                "role": CreditRole.CINEMATOGRAPHER,
+                "job_title": "Director of Photography",
+            },
             {"name": "Ton Roosendaal", "role": CreditRole.PRODUCER, "job_title": "Producer"},
         ],
         "department": Department.VFX,
@@ -296,7 +306,11 @@ VERIFIED_NOTES: list[dict[str, Any]] = [
             "source_embed_url": "https://www.youtube.com/watch?v=WhWc3b3KhnY",
         },
         "credits": [
-            {"name": "Andy Goralczyk", "role": CreditRole.DIRECTOR, "job_title": "Writer / Director"},
+            {
+                "name": "Andy Goralczyk",
+                "role": CreditRole.DIRECTOR,
+                "job_title": "Writer / Director",
+            },
             {"name": "Sander Houtman", "role": CreditRole.SOUND, "job_title": "Sound Design"},
             {"name": "Torin Borrowdale", "role": CreditRole.COMPOSER, "job_title": "Composer"},
             {"name": "Ton Roosendaal", "role": CreditRole.PRODUCER, "job_title": "Producer"},
@@ -434,7 +448,10 @@ async def publish_verified_open_movies(session: AsyncSession) -> int:
         # Skip if already published with same film + title so re-runs stay idempotent.
         existing = (
             await session.execute(
-                select(SceneNote).where(SceneNote.film_id == film.id, SceneNote.title == draft.title)
+                select(SceneNote).where(
+                    SceneNote.film_id == film.id,
+                    SceneNote.title == draft.title,
+                )
             )
         ).scalar_one_or_none()
 
@@ -480,8 +497,6 @@ async def publish_verified_open_movies(session: AsyncSession) -> int:
             f"quotes_verified={sum(1 for q in checked_quotes if q.verified)}/{len(checked_quotes)}"
         )
 
-    # Also update any matching starter films' source_embed_url cleanly.
-    _ = Film
     return published_count
 
 
