@@ -1,5 +1,6 @@
 """Hybrid problem search: keyword + pgvector + RRF + optional reranker + honest refusal."""
 
+import logging
 import math
 import re
 from collections.abc import Sequence
@@ -61,6 +62,7 @@ _GEMINI_EMBED_URL = (
 _COHERE_RERANK_URL = "https://api.cohere.com/v2/rerank"
 _JINA_RERANK_URL = "https://api.jina.ai/v1/rerank"
 _EMBEDDING_DIMENSIONS = 768
+logger = logging.getLogger(__name__)
 
 
 class EmbeddingUnavailableError(RuntimeError):
@@ -394,32 +396,15 @@ async def hybrid_search(
     try:
         query_vec = await embedder.embed(clean_q)
     except Exception:
+        logger.warning("Embedder failed; falling back to keyword-only search.", exc_info=True)
         query_vec = None
-
-    stmt = (
-        select(NoteSearchIndex, SceneNote, Film)
-        .join(SceneNote, NoteSearchIndex.scene_note_id == SceneNote.id)
-        .join(Film, SceneNote.film_id == Film.id)
-        .where(SceneNote.status == NoteStatus.PUBLISHED.value)
-    )
-    if department is not None:
-        stmt = stmt.where(SceneNote.department == department.value)
-    if budget_tier is not None:
-        stmt = stmt.where(Film.budget_tier == budget_tier.value)
-
-    rows = (await session.execute(stmt)).all()
-    if not rows:
-        return SearchResponse(query=q, results=[], message=NO_MATCHES_MESSAGE)
-
-    chunk_map: dict[str, tuple[NoteSearchIndex, SceneNote, Film]] = {
-        chunk.id: (chunk, note, film) for chunk, note, film in rows
-    }
 
     bind = session.get_bind()
     is_postgres = bind is not None and bind.dialect.name == "postgresql"
     candidate_limit = max(limit * 5, 30)
 
     if is_postgres:
+        # Query GIN/HNSW indexes directly on Postgres so we never pull all embeddings into Python.
         keyword_ids, vector_ids, vector_scores = await _rank_postgres_chunks(
             session,
             clean_q=clean_q,
@@ -428,7 +413,38 @@ async def hybrid_search(
             budget_tier=budget_tier,
             candidate_limit=candidate_limit,
         )
+        matched_ids = list(dict.fromkeys([*keyword_ids, *vector_ids]))
+        if not matched_ids:
+            return SearchResponse(query=q, results=[], message=NO_MATCHES_MESSAGE)
+
+        pg_stmt = (
+            select(NoteSearchIndex, SceneNote, Film)
+            .join(SceneNote, NoteSearchIndex.scene_note_id == SceneNote.id)
+            .join(Film, SceneNote.film_id == Film.id)
+            .where(NoteSearchIndex.id.in_(matched_ids))
+        )
+        rows = (await session.execute(pg_stmt)).all()
+        chunk_map: dict[str, tuple[NoteSearchIndex, SceneNote, Film]] = {
+            chunk.id: (chunk, note, film) for chunk, note, film in rows
+        }
     else:
+        stmt = (
+            select(NoteSearchIndex, SceneNote, Film)
+            .join(SceneNote, NoteSearchIndex.scene_note_id == SceneNote.id)
+            .join(Film, SceneNote.film_id == Film.id)
+            .where(SceneNote.status == NoteStatus.PUBLISHED.value)
+        )
+        if department is not None:
+            stmt = stmt.where(SceneNote.department == department.value)
+        if budget_tier is not None:
+            stmt = stmt.where(Film.budget_tier == budget_tier.value)
+
+        rows = (await session.execute(stmt)).all()
+        if not rows:
+            return SearchResponse(query=q, results=[], message=NO_MATCHES_MESSAGE)
+
+        chunk_map = {chunk.id: (chunk, note, film) for chunk, note, film in rows}
+
         # SQLite unit-test fallback: token-overlap keyword match + Python cosine similarity.
         kw_scored: list[tuple[str, int]] = []
         vec_scored: list[tuple[str, float]] = []
@@ -498,7 +514,7 @@ async def hybrid_search(
             if reordered:
                 candidates = reordered
         except Exception:
-            pass
+            logger.warning("Reranker failed; keeping RRF order.", exc_info=True)
 
     results = [
         SearchResultItem(
