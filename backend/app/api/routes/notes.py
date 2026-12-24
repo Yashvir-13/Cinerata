@@ -1,0 +1,387 @@
+"""Scene Note submission, review, approval, browse, film, and person routes."""
+
+import logging
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from langgraph.types import Command
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import AppServices, get_services
+from app.db.models import Film, FilmCredit, Person, SceneNote
+from app.db.repositories import (
+    create_scene_note,
+    get_note_by_slug,
+    list_published_notes,
+    publish_scene_note,
+    upsert_canonical_film,
+    upsert_film_credits,
+)
+from app.db.session import get_db_session
+from app.domain.enums.budget_tier import BudgetTier
+from app.domain.enums.contributor_kind import ContributorKind
+from app.domain.enums.credit_role import CreditRole
+from app.domain.enums.department import Department
+from app.domain.enums.note_status import NoteStatus
+from app.domain.enums.source_type import SourceType
+from app.domain.schemas.credit import CreditInput
+from app.domain.schemas.media import MediaItem
+from app.domain.schemas.note import DraftNotePayload, NoteDetailOut, SubmissionRequest
+from app.domain.schemas.quote import QuoteItem
+from app.services.quote_verifier import verify_quotes
+from app.services.search import build_index_chunks
+
+router = APIRouter(prefix="/api", tags=["notes"])
+logger = logging.getLogger(__name__)
+
+
+async def _load_film_credits(session: AsyncSession, film_id: str) -> list[CreditInput]:
+    rows = (
+        await session.execute(
+            select(FilmCredit, Person)
+            .join(Person, FilmCredit.person_id == Person.id)
+            .where(FilmCredit.film_id == film_id)
+        )
+    ).all()
+    return [
+        CreditInput(
+            name=person.name,
+            tmdb_person_id=person.tmdb_person_id,
+            role=CreditRole(credit.role),
+            job_title=credit.job_title,
+            character_name=credit.character_name,
+            profile_url=person.profile_url,
+        )
+        for credit, person in rows
+    ]
+
+
+async def _to_note_detail(session: AsyncSession, note: SceneNote) -> NoteDetailOut:
+    film = await session.get(Film, note.film_id)
+    if film is None:
+        raise HTTPException(status_code=404, detail="Film for this Scene Note was not found.")
+    credits = await _load_film_credits(session, film.id)
+    return NoteDetailOut(
+        id=note.id,
+        slug=note.slug,
+        title=note.title,
+        department=Department(note.department),
+        problem=note.problem,
+        failed_attempt=note.failed_attempt,
+        fix=note.fix,
+        lesson=note.lesson,
+        tags=list(note.tags),
+        quotes=[QuoteItem.model_validate(q) for q in note.quotes_json],
+        media=[MediaItem.model_validate(m) for m in note.media_json],
+        source_type=SourceType(note.source_type),
+        source_url=note.source_url,
+        status=NoteStatus(note.status),
+        submitted_by_kind=ContributorKind(note.submitted_by_kind),
+        submitted_by_name=note.submitted_by_name,
+        contributor_verified=note.contributor_verified,
+        film_title=film.title,
+        film_year=film.year,
+        budget_tier=BudgetTier(film.budget_tier),
+        credits=credits,
+        published_at=note.published_at,
+        created_at=note.created_at,
+    )
+
+
+@router.post("/submissions", status_code=status.HTTP_201_CREATED)
+async def create_submission(
+    body: SubmissionRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    services: AppServices = Depends(get_services),  # noqa: B008
+) -> dict[str, Any]:
+    """Save canonical film/credits, run the 4-step intake workflow, and pause for review."""
+    film = await upsert_canonical_film(session, body.film)
+    if body.credits:
+        await upsert_film_credits(session, film.id, body.credits)
+
+    initial_state: dict[str, Any] = {
+        "source_type": body.source_type,
+        "source_url": body.source_url,
+        "source_text": body.source_text,
+        "audio_storage_key": body.audio_storage_key,
+    }
+    placeholder_draft = DraftNotePayload(
+        title=f"{film.title} — Draft Note",
+        department=Department.DIRECTING,
+        problem="Waiting for intake draft.",
+        failed_attempt="Waiting for intake draft.",
+        fix="Waiting for intake draft.",
+        lesson="Waiting for intake draft.",
+    )
+    # Never allow a public submission to self-verify a filmmaker badge.
+    note = await create_scene_note(
+        session,
+        film_id=film.id,
+        draft=placeholder_draft,
+        raw_transcript=body.source_text or "",
+        source_type=body.source_type,
+        source_url=body.source_url,
+        media=body.media,
+        status=NoteStatus.DRAFT,
+        submitted_by_kind=body.submitted_by_kind,
+        submitted_by_name=body.submitted_by_name,
+        contributor_verified=False,
+    )
+
+    config: Any = {"configurable": {"thread_id": note.id}}
+    result = await services.intake_graph.ainvoke(initial_state, config=config)
+
+    draft: DraftNotePayload | None = result.get("draft")
+    note.raw_transcript = str(result.get("raw_transcript") or note.raw_transcript)
+    if draft is not None:
+        note.title = draft.title
+        note.department = draft.department.value
+        note.problem = draft.problem
+        note.failed_attempt = draft.failed_attempt
+        note.fix = draft.fix
+        note.lesson = draft.lesson
+        note.tags = [t.strip().lower() for t in draft.tags if t.strip()]
+        note.quotes_json = [q.model_dump() for q in draft.quotes]
+
+    final_status: NoteStatus = result.get("status", NoteStatus.DRAFT)
+    note.status = final_status.value
+    await session.commit()
+
+    return {
+        "id": note.id,
+        "slug": note.slug,
+        "film_id": film.id,
+        "status": note.status,
+        "submitted_by_kind": note.submitted_by_kind,
+        "contributor_verified": note.contributor_verified,
+        "error_message": result.get("error_message"),
+        "mismatched_quotes": result.get("mismatched_quotes", []),
+    }
+
+
+@router.get("/notes")
+async def list_notes(
+    department: Department | None = Query(default=None),  # noqa: B008
+    budget_tier: BudgetTier | None = Query(default=None),  # noqa: B008
+    limit: int = Query(default=50, ge=1, le=100),
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> list[dict[str, Any]]:
+    """List published Scene Notes newest first with optional filters."""
+    notes = await list_published_notes(
+        session, department=department, budget_tier=budget_tier, limit=limit
+    )
+    items: list[dict[str, Any]] = []
+    for note in notes:
+        film = await session.get(Film, note.film_id)
+        items.append(
+            {
+                "id": note.id,
+                "slug": note.slug,
+                "title": note.title,
+                "department": note.department,
+                "problem": note.problem,
+                "tags": list(note.tags),
+                "film_title": film.title if film else "",
+                "film_year": film.year if film else None,
+                "budget_tier": film.budget_tier if film else None,
+                "submitted_by_kind": note.submitted_by_kind,
+                "contributor_verified": note.contributor_verified,
+                "published_at": note.published_at,
+            }
+        )
+    return items
+
+
+@router.get("/notes/id/{note_id}/draft")
+async def get_note_draft(
+    note_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Return a draft or in-review Scene Note for human review and editing."""
+    note = await session.get(SceneNote, note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Scene Note not found.")
+    quotes = [QuoteItem.model_validate(q) for q in note.quotes_json]
+    mismatched = [q.quote for q in quotes if not q.verified]
+    return {
+        "id": note.id,
+        "slug": note.slug,
+        "title": note.title,
+        "department": note.department,
+        "problem": note.problem,
+        "failed_attempt": note.failed_attempt,
+        "fix": note.fix,
+        "lesson": note.lesson,
+        "tags": list(note.tags),
+        "quotes": [q.model_dump() for q in quotes],
+        "mismatched_quotes": mismatched,
+        "raw_transcript": note.raw_transcript,
+        "status": note.status,
+        "submitted_by_kind": note.submitted_by_kind,
+        "submitted_by_name": note.submitted_by_name,
+        "contributor_verified": note.contributor_verified,
+    }
+
+
+@router.post("/notes/id/{note_id}/approve", response_model=NoteDetailOut)
+async def approve_note(
+    note_id: str,
+    body: DraftNotePayload,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    services: AppServices = Depends(get_services),  # noqa: B008
+) -> NoteDetailOut:
+    """Re-verify quotes server-side, index search chunks, resume graph, and publish."""
+    note = await session.get(SceneNote, note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Scene Note not found.")
+
+    checked_quotes, _ = verify_quotes(body.quotes, note.raw_transcript)
+    approved_payload = body.model_copy(update={"quotes": checked_quotes})
+
+    # Populate temporary in-memory quote state so build_index_chunks sees approved text.
+    note.problem = approved_payload.problem
+    note.failed_attempt = approved_payload.failed_attempt
+    note.fix = approved_payload.fix
+    note.lesson = approved_payload.lesson
+    note.quotes_json = [q.model_dump() for q in approved_payload.quotes]
+    chunks = build_index_chunks(note)
+
+    for chunk in chunks:
+        try:
+            chunk["embedding"] = await services.embedder.embed(str(chunk["content"]))
+        except Exception:
+            logger.warning("Chunk embedding failed during approve; storing NULL.", exc_info=True)
+            chunk["embedding"] = None
+
+    # Resume paused LangGraph checkpoint if present (best-effort so manual edits always work).
+    config: Any = {"configurable": {"thread_id": note.id}}
+    try:
+        snapshot = await services.intake_graph.aget_state(config)
+        if snapshot.next:
+            await services.intake_graph.ainvoke(
+                Command(resume=approved_payload.model_dump()), config=config
+            )
+    except Exception:
+        logger.warning("Could not resume LangGraph checkpoint on approve.", exc_info=True)
+
+    published = await publish_scene_note(
+        session, note_id=note.id, approved_payload=approved_payload, chunks=chunks
+    )
+    await session.commit()
+    return await _to_note_detail(session, published)
+
+
+@router.get("/notes/{slug}", response_model=NoteDetailOut)
+async def get_note(
+    slug: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> NoteDetailOut:
+    """Return one published Scene Note by its unique slug."""
+    note = await get_note_by_slug(session, slug)
+    if note is None or note.status != NoteStatus.PUBLISHED.value:
+        raise HTTPException(status_code=404, detail="Scene Note not found.")
+    return await _to_note_detail(session, note)
+
+
+@router.get("/films/{film_id}")
+async def get_film(
+    film_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Return canonical Film details, crew/cast credits, and its published Scene Notes."""
+    film = await session.get(Film, film_id)
+    if film is None:
+        raise HTTPException(status_code=404, detail="Film not found.")
+
+    credit_rows = (
+        await session.execute(
+            select(FilmCredit, Person)
+            .join(Person, FilmCredit.person_id == Person.id)
+            .where(FilmCredit.film_id == film.id)
+        )
+    ).all()
+    notes = (
+        await session.execute(
+            select(SceneNote).where(
+                SceneNote.film_id == film.id,
+                SceneNote.status == NoteStatus.PUBLISHED.value,
+            )
+        )
+    ).scalars().all()
+
+    return {
+        "id": film.id,
+        "tmdb_id": film.tmdb_id,
+        "title": film.title,
+        "year": film.year,
+        "poster_url": film.poster_url,
+        "budget_tier": film.budget_tier,
+        "credits": [
+            {
+                "person_id": person.id,
+                "name": person.name,
+                "role": credit.role,
+                "job_title": credit.job_title,
+                "character_name": credit.character_name,
+            }
+            for credit, person in credit_rows
+        ],
+        "notes": [
+            {"id": n.id, "slug": n.slug, "title": n.title, "department": n.department}
+            for n in notes
+        ],
+    }
+
+
+@router.get("/people/{person_id}")
+async def get_person(
+    person_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> dict[str, Any]:
+    """Return canonical Person details, credited Films, and published Scene Notes."""
+    person = await session.get(Person, person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="Person not found.")
+
+    credit_rows = (
+        await session.execute(
+            select(FilmCredit, Film)
+            .join(Film, FilmCredit.film_id == Film.id)
+            .where(FilmCredit.person_id == person.id)
+        )
+    ).all()
+    film_ids = list({film.id for _, film in credit_rows})
+    notes = (
+        (
+            await session.execute(
+                select(SceneNote).where(
+                    SceneNote.film_id.in_(film_ids),
+                    SceneNote.status == NoteStatus.PUBLISHED.value,
+                )
+            )
+        ).scalars().all()
+        if film_ids
+        else []
+    )
+
+    return {
+        "id": person.id,
+        "tmdb_person_id": person.tmdb_person_id,
+        "name": person.name,
+        "profile_url": person.profile_url,
+        "credits": [
+            {
+                "film_id": film.id,
+                "film_title": film.title,
+                "film_year": film.year,
+                "role": credit.role,
+                "job_title": credit.job_title,
+            }
+            for credit, film in credit_rows
+        ],
+        "notes": [
+            {"id": n.id, "slug": n.slug, "title": n.title, "department": n.department}
+            for n in notes
+        ],
+    }

@@ -229,16 +229,16 @@
 - Consumes: Repositories (Task 2), TMDB lookup (Task 3), storage (Task 4), graph (Task 5), hybrid search (Task 6).
 - Produces: `/health`, `/api/lookup/films`, `/api/lookup/people`, `/api/lookup/films/{tmdb_id}/credits`, `/api/uploads/presign`, `/api/submissions`, `/api/notes`, `/api/notes/{slug}`, `/api/notes/id/{note_id}/draft`, `/api/notes/id/{note_id}/approve`, `/api/search`, `/api/films/{id}`, `/api/people/{id}`.
 
-- [ ] **Step 1: Write failing tests in `backend/tests/test_api.py`**
+- [x] **Step 1: Write failing tests in `backend/tests/test_api.py`**
   - Verify `/health`, lookup endpoints, presign validation, submission → draft → approve → published note retrieval, and `/api/search` empty-result refusal payload.
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
   - Run: `pytest backend/tests/test_api.py -v`
   - Expected: FAIL.
-- [ ] **Step 3: Implement FastAPI app (CORS, plain-English error handler) and `scripts/seed_notes.py` (idempotent seed of 15–20 real credited public breakdowns from `evals/seed_data.json` with source links)**
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 3: Implement FastAPI app (CORS, plain-English error handler) and `scripts/seed_notes.py` (idempotent seed of 15–20 real credited public breakdowns from `evals/seed_data.json` with source links)**
+- [x] **Step 4: Run test to verify pass**
   - Run: `pytest backend/tests/test_api.py -v`
   - Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - Run: `git add backend/app/main.py backend/app/api backend/scripts evals/seed_data.json backend/tests/test_api.py; git commit -m "feat(backend): add FastAPI routes and idempotent seed script"`
 
 ---
