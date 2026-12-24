@@ -265,14 +265,14 @@
 - Consumes: `quote_verifier.py` (Task 5), `search.py` (Task 6).
 - Produces: `recall_at_k`, `mean_reciprocal_rank`, `refusal_accuracy`, `quote_verification_rate`; CI running `pytest` on every PR; clean `README.md` documenting architecture, TMDB attribution, env setup, and a labeled results table ready for live eval output.
 
-- [ ] **Step 1: Write failing tests in `backend/tests/test_eval_metrics.py`**
+- [x] **Step 1: Write failing tests in `backend/tests/test_eval_metrics.py`**
   - Verify exact float outputs for `recall_at_k(k=3)`, `mean_reciprocal_rank`, `refusal_accuracy`, and `quote_verification_rate`.
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
   - Run: `pytest backend/tests/test_eval_metrics.py -v`
   - Expected: FAIL.
-- [ ] **Step 3: Implement `evals/metrics.py`, `evals/run_eval.py`, fixture JSONs, `.github/workflows/ci.yml`, and `README.md`**
-- [ ] **Step 4: Run full backend suite**
+- [x] **Step 3: Implement `evals/metrics.py`, `evals/run_eval.py`, fixture JSONs, `.github/workflows/ci.yml`, and `README.md`**
+- [x] **Step 4: Run full backend suite**
   - Run: `pytest backend/tests -v`
   - Expected: PASS across all modules.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - Run: `git add evals .github README.md backend/tests/test_eval_metrics.py; git commit -m "feat(backend): add eval harness, CI workflow, and README"`

@@ -1,0 +1,82 @@
+[
+  {
+    "id": "tx-01",
+    "synthetic_fixture": true,
+    "raw_transcript": "We turned off the overheads and lit the whole apartment with one practical tungsten lamp near the window.",
+    "quotes": [
+      {"quote": "one practical tungsten lamp near the window", "start_ms": 12000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-02",
+    "synthetic_fixture": true,
+    "raw_transcript": "Don’t cut on the blink — we held the two-shot for an extra beat and let the silence carry it.",
+    "quotes": [
+      {"quote": "don't cut on the blink we held the two shot for an extra beat", "start_ms": 24000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-03",
+    "synthetic_fixture": true,
+    "raw_transcript": "The concrete hallway echoed badly, so we taped moving blankets just outside the frame line.",
+    "quotes": [
+      {"quote": "we taped moving blankets just outside the frame line", "start_ms": 35000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-04",
+    "synthetic_fixture": true,
+    "raw_transcript": "A wide 24mm lens made the kitchen feel cramped in the wrong way; stepping back on a 50mm fixed it.",
+    "quotes": [
+      {"quote": "stepping back on a 50mm fixed it", "start_ms": 48000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-05",
+    "synthetic_fixture": true,
+    "raw_transcript": "Our boom mic picked up traffic every take, so we recorded two minutes of clean room tone at wrap.",
+    "quotes": [
+      {"quote": "recorded two minutes of clean room tone at wrap", "start_ms": 61000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-06",
+    "synthetic_fixture": true,
+    "raw_transcript": "Hard daylight through the blinds blew out the wall, so we hung unbleached muslin outside the frame.",
+    "quotes": [
+      {"quote": "hung unbleached muslin outside the frame", "start_ms": 74000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-07",
+    "synthetic_fixture": true,
+    "raw_transcript": "The dialogue scene dragged until we tried a J-cut, letting the next line enter half a second early.",
+    "quotes": [
+      {"quote": "letting the next line enter half a second early", "start_ms": 83000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-08",
+    "synthetic_fixture": true,
+    "raw_transcript": "We had zero budget for a dolly, so we put the tripod on a borrowed wheelchair and pushed slowly.",
+    "quotes": [
+      {"quote": "put the tripod on a borrowed wheelchair", "start_ms": 95000, "expected_verified": true}
+    ]
+  },
+  {
+    "id": "tx-09",
+    "synthetic_fixture": true,
+    "raw_transcript": "The cat sat near the matte box while we checked focus marks on the floor.",
+    "quotes": [
+      {"quote": "at", "start_ms": 5000, "expected_verified": false}
+    ]
+  },
+  {
+    "id": "tx-10",
+    "synthetic_fixture": true,
+    "raw_transcript": "We shot the ending at dusk using two bounce boards and the streetlamp behind the alley.",
+    "quotes": [
+      {"quote": "We rented twelve giant studio cranes for the ending.", "start_ms": 110000, "expected_verified": false}
+    ]
+  }
+]

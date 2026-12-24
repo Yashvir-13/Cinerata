@@ -55,6 +55,6 @@ known-first-party = ["app"]
 python_version = "3.12"
 strict = true
 warn_unused_configs = true
-mypy_path = "."
+mypy_path = [".", ".."]
 files = ["app", "tests"]
 plugins = ["pydantic.mypy"]
