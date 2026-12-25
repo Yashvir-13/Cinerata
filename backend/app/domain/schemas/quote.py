@@ -12,6 +12,10 @@ class QuoteItem(BaseModel):
     start_ms: int = Field(ge=0)
     end_ms: int | None = Field(default=None, ge=0)
     verified: bool = False
+    # Optional speaker attribution so quotes read like real journalism, not floating text.
+    speaker: str | None = None
+    speaker_role: str | None = None
+    source_name: str | None = None
 
     @model_validator(mode="after")
     def _validate_range(self) -> "QuoteItem":

@@ -1,19 +1,11 @@
 "use client";
 
 import * as React from "react";
+import type { Session } from "@supabase/supabase-js";
 
-import {
-  api,
-  isSupabaseAuthConfigured,
-  refreshSupabaseSession,
-  signInWithSupabasePassword,
-  signOutFromSupabase,
-  signUpWithSupabasePassword,
-  type SupabaseAuthSession,
-} from "@/lib/api";
+import { api } from "@/lib/api";
+import { getSupabaseClient, isSupabaseAuthConfigured } from "@/lib/supabase";
 import type { UserRole } from "@/lib/types";
-
-const SESSION_KEY = "cinerata.auth.session";
 
 export interface AuthSessionUser {
   email: string;
@@ -21,8 +13,6 @@ export interface AuthSessionUser {
   // Role is always fetched from FastAPI GET /api/me (backed by Postgres profiles).
   role: UserRole;
   accessToken: string;
-  refreshToken: string | null;
-  expiresAt: number;
 }
 
 interface AuthContextValue {
@@ -35,72 +25,37 @@ interface AuthContextValue {
     password: string,
     displayName?: string
   ) => Promise<{ needsConfirmation: boolean }>;
+  signInWithGoogle: (nextPath?: string) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
 
-function saveSession(session: AuthSessionUser | null) {
-  try {
-    if (!session) {
-      window.sessionStorage.removeItem(SESSION_KEY);
-    } else {
-      window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    }
-  } catch {
-    // Ignore storage errors inside restricted browsing modes.
-  }
-}
-
-function readStoredSession(): AuthSessionUser | null {
-  try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<AuthSessionUser>;
-    if (!parsed.accessToken || !parsed.email || !parsed.role) return null;
-    return {
-      email: parsed.email,
-      displayName: parsed.displayName ?? null,
-      role: parsed.role,
-      accessToken: parsed.accessToken,
-      refreshToken: parsed.refreshToken ?? null,
-      expiresAt: typeof parsed.expiresAt === "number" ? parsed.expiresAt : 0,
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function hydrateSession(
-  rawSession: SupabaseAuthSession,
-  fallbackEmail: string,
-  fallbackDisplayName?: string | null
-): Promise<AuthSessionUser> {
-  // Always read role from the backend DB instead of trusting user_metadata.
+async function hydrateFromSession(session: Session): Promise<AuthSessionUser> {
+  // Always read role from the backend DB instead of trusting client user_metadata.
   let role: UserRole = "reader";
-  let resolvedEmail = rawSession.user?.email || fallbackEmail;
+  let resolvedEmail = session.user.email ?? "";
   try {
-    const me = await api.getMe(rawSession.access_token);
+    const me = await api.getMe(session.access_token);
     role = me.role;
     if (me.email) resolvedEmail = me.email;
   } catch {
     role = "reader";
   }
 
+  const meta = session.user.user_metadata as
+    | { display_name?: string; full_name?: string }
+    | undefined;
   const displayName =
-    fallbackDisplayName?.trim() ||
-    rawSession.user?.user_metadata?.display_name?.trim() ||
-    rawSession.user?.user_metadata?.full_name?.trim() ||
-    null;
+    meta?.display_name?.trim() || meta?.full_name?.trim() || null;
 
-  const expiresInMs = (rawSession.expires_in ?? 3600) * 1000;
   return {
     email: resolvedEmail,
     displayName,
     role,
-    accessToken: rawSession.access_token,
-    refreshToken: rawSession.refresh_token ?? null,
-    expiresAt: Date.now() + expiresInMs,
+    accessToken: session.access_token,
   };
 }
 
@@ -110,93 +65,154 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const configured = isSupabaseAuthConfigured();
 
   React.useEffect(() => {
+    if (!configured) {
+      setLoading(false);
+      return;
+    }
+
     let active = true;
+    const supabase = getSupabaseClient();
 
-    const restore = async () => {
-      const stored = readStoredSession();
-      if (!stored) {
-        if (active) setLoading(false);
-        return;
-      }
-
+    // Hydrate initial session from localStorage and subscribe to token refreshes/sign-out across tabs.
+    const loadInitial = async () => {
       try {
-        if (stored.expiresAt > 0 && stored.expiresAt <= Date.now() + 60_000) {
-          if (stored.refreshToken && configured) {
-            const refreshed = await refreshSupabaseSession(stored.refreshToken);
-            const hydrated = await hydrateSession(
-              refreshed,
-              stored.email,
-              stored.displayName
-            );
-            if (active) {
-              setUser(hydrated);
-              saveSession(hydrated);
-            }
-          } else {
-            saveSession(null);
-            if (active) setUser(null);
-          }
-        } else {
-          if (active) setUser(stored);
-          // Re-verify server role quietly in the background.
-          try {
-            const me = await api.getMe(stored.accessToken);
-            if (active && me.role !== stored.role) {
-              const updated = { ...stored, role: me.role };
-              setUser(updated);
-              saveSession(updated);
-            }
-          } catch {
-            // Keep existing session if network blips; server still enforces auth on every write.
-          }
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!active) return;
+        if (!session) {
+          setUser(null);
+          return;
         }
+        const hydrated = await hydrateFromSession(session);
+        if (active) setUser(hydrated);
       } catch {
-        saveSession(null);
         if (active) setUser(null);
       } finally {
         if (active) setLoading(false);
       }
     };
 
-    void restore();
+    void loadInitial();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      if (!session) {
+        setUser(null);
+        return;
+      }
+      // Defer async DB role fetch outside the auth listener callback to avoid lock contention.
+      void hydrateFromSession(session).then((hydrated) => {
+        if (active) setUser(hydrated);
+      });
+    });
+
     return () => {
       active = false;
+      subscription.unsubscribe();
     };
   }, [configured]);
 
   const signIn = React.useCallback(async (email: string, password: string) => {
-    const raw = await signInWithSupabasePassword(email, password);
-    const hydrated = await hydrateSession(raw, email);
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error || !data.session) {
+      throw new Error(error?.message || "Email or password was not recognized.");
+    }
+    const hydrated = await hydrateFromSession(data.session);
     setUser(hydrated);
-    saveSession(hydrated);
   }, []);
 
   const signUp = React.useCallback(
     async (email: string, password: string, displayName?: string) => {
-      const result = await signUpWithSupabasePassword(email, password, displayName);
-      if (result.session) {
-        const hydrated = await hydrateSession(result.session, email, displayName);
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: displayName?.trim() ? { display_name: displayName.trim() } : undefined,
+        },
+      });
+      if (error) {
+        throw new Error(error.message || "Could not create your account right now.");
+      }
+      if (data.session) {
+        const hydrated = await hydrateFromSession(data.session);
         setUser(hydrated);
-        saveSession(hydrated);
         return { needsConfirmation: false };
       }
-      return { needsConfirmation: result.needsConfirmation };
+      return { needsConfirmation: true };
     },
     []
   );
 
-  const signOut = React.useCallback(async () => {
-    const token = user?.accessToken;
-    setUser(null);
-    saveSession(null);
-    if (token && configured) {
-      await signOutFromSupabase(token);
+  const signInWithGoogle = React.useCallback(async (nextPath = "/") => {
+    const supabase = getSupabaseClient();
+    const safeNext =
+      nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
+    const redirectTo = `${window.location.origin}${safeNext}`;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo },
+    });
+    if (error) {
+      throw new Error(error.message || "Could not start Google sign-in right now.");
     }
-  }, [user, configured]);
+  }, []);
+
+  const requestPasswordReset = React.useCallback(async (email: string) => {
+    const supabase = getSupabaseClient();
+    const redirectTo = `${window.location.origin}/login/reset`;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) {
+      throw new Error(error.message || "Could not send reset link right now.");
+    }
+  }, []);
+
+  const updatePassword = React.useCallback(async (newPassword: string) => {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      throw new Error(error.message || "Could not update your password right now.");
+    }
+  }, []);
+
+  const signOut = React.useCallback(async () => {
+    setUser(null);
+    if (!configured) return;
+    try {
+      const supabase = getSupabaseClient();
+      await supabase.auth.signOut();
+    } catch {
+      // Clearing local state is enough if the remote sign-out request fails.
+    }
+  }, [configured]);
 
   const value = React.useMemo(
-    () => ({ user, loading, configured, signIn, signUp, signOut }),
-    [user, loading, configured, signIn, signUp, signOut]
+    () => ({
+      user,
+      loading,
+      configured,
+      signIn,
+      signUp,
+      signInWithGoogle,
+      requestPasswordReset,
+      updatePassword,
+      signOut,
+    }),
+    [
+      user,
+      loading,
+      configured,
+      signIn,
+      signUp,
+      signInWithGoogle,
+      requestPasswordReset,
+      updatePassword,
+      signOut,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

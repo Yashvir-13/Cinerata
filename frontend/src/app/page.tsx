@@ -2,8 +2,14 @@ import * as React from "react";
 
 import { BrowseClient } from "@/components/browse-client";
 import { BrowseSkeleton } from "@/components/skeletons";
+import { fetchServerDepartments, fetchServerNotes } from "@/lib/server-api";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const [initialDepartments, initialNotes] = await Promise.all([
+    fetchServerDepartments(),
+    fetchServerNotes({ sort: "newest", limit: 12, offset: 0 }),
+  ]);
+
   return (
     <React.Suspense
       fallback={
@@ -12,7 +18,10 @@ export default function HomePage() {
         </div>
       }
     >
-      <BrowseClient />
+      <BrowseClient
+        initialDepartments={initialDepartments}
+        initialNotes={initialNotes}
+      />
     </React.Suspense>
   );
 }

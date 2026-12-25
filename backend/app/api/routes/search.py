@@ -1,6 +1,6 @@
 """Hybrid filmmaking problem search route."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AppServices, get_services
@@ -17,6 +17,7 @@ _search_rate_limit = make_rate_limit_dependency(name="search", max_requests=30, 
 
 @router.get("/search", response_model=SearchResponse)
 async def search_scene_notes(
+    response: Response,
     q: str = Query(default="", max_length=300),
     department: Department | None = Query(default=None),  # noqa: B008
     budget_tier: BudgetTier | None = Query(default=None),  # noqa: B008
@@ -26,6 +27,7 @@ async def search_scene_notes(
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> SearchResponse:
     """Run hybrid keyword + vector search with honest empty refusal."""
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
     return await hybrid_search(
         session,
         services.embedder,

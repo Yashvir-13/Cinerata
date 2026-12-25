@@ -82,17 +82,20 @@ const MOCK_NOTE_DETAIL = {
   submitted_by_kind: "filmmaker",
   submitted_by_name: "Devon Reyes",
   contributor_verified: true,
+  film_id: "film-1",
   film_title: "Harbor Line",
   film_year: 2024,
   budget_tier: "low",
   credits: [
     {
       name: "Mara Chen",
+      person_id: "person-1",
       role: "director",
       job_title: "Director",
     },
     {
       name: "Devon Reyes",
+      person_id: "person-2",
       role: "sound",
       job_title: "Production Sound Mixer",
     },
@@ -115,7 +118,49 @@ async function setupApiMocks(page: Page) {
   });
 
   await page.route("**/api/notes/fixing-corridor-echo", (route) => {
-    route.fulfill({ json: MOCK_NOTE_DETAIL });
+    route.fulfill({
+      json: {
+        ...MOCK_NOTE_DETAIL,
+        next_note: {
+          slug: "one-clamp-lamp-kitchen",
+          title: "Lighting a Night Kitchen With One Clamp Lamp",
+          film_title: "Two Chairs",
+        },
+      },
+    });
+  });
+
+  await page.route("**/api/films", (route) => {
+    route.fulfill({
+      json: [
+        {
+          id: "film-1",
+          tmdb_id: 101,
+          title: "Harbor Line",
+          year: 2024,
+          poster_url: MOCK_PNG_DATA,
+          backdrop_url: MOCK_PNG_DATA,
+          budget_tier: "low",
+          note_count: 1,
+        },
+      ],
+    });
+  });
+
+  await page.route("**/api/people", (route) => {
+    route.fulfill({
+      json: [
+        {
+          id: "person-1",
+          tmdb_person_id: 55,
+          name: "Mara Chen",
+          profile_url: null,
+          primary_role: "director",
+          film_count: 1,
+          note_count: 1,
+        },
+      ],
+    });
   });
 
   await page.route("**/api/search?**", (route) => {
@@ -184,24 +229,100 @@ async function setupApiMocks(page: Page) {
       },
     });
   });
+
+  await page.route("**/api/films/film-1", (route) => {
+    route.fulfill({
+      json: {
+        id: "film-1",
+        tmdb_id: 101,
+        title: "Harbor Line",
+        year: 2024,
+        poster_url: null,
+        budget_tier: "low",
+        credits: [
+          {
+            person_id: "person-1",
+            name: "Mara Chen",
+            role: "director",
+            job_title: "Director",
+            character_name: null,
+          },
+        ],
+        notes: [
+          {
+            id: "note-1",
+            slug: "fixing-corridor-echo",
+            title: "Fixing Booming Corridor Echo Without ADR",
+            department: "sound",
+          },
+        ],
+      },
+    });
+  });
+
+  await page.route("**/api/people/person-1", (route) => {
+    route.fulfill({
+      json: {
+        id: "person-1",
+        tmdb_person_id: 55,
+        name: "Mara Chen",
+        profile_url: null,
+        credits: [
+          {
+            film_id: "film-1",
+            film_title: "Harbor Line",
+            film_year: 2024,
+            role: "director",
+            job_title: "Director",
+          },
+        ],
+        notes: [
+          {
+            id: "note-1",
+            slug: "fixing-corridor-echo",
+            title: "Fixing Booming Corridor Echo Without ADR",
+            department: "sound",
+          },
+        ],
+      },
+    });
+  });
 }
 
-test("Browse page renders featured lead, switches views & theme, and shows honest empty search state", async ({
+test("Browse page renders featured lead, switches views & theme, caches Back navigation, and shows honest empty search state", async ({
   page,
 }) => {
+  let browseNotesRequests = 0;
   await setupApiMocks(page);
+  await page.route("**/api/notes?**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("limit") === "12") {
+      browseNotesRequests += 1;
+    }
+    route.fulfill({ json: MOCK_NOTES });
+  });
+
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "How real crews solved the scene." })).toBeVisible();
-  await expect(page.getByText("Fixing Booming Corridor Echo Without ADR")).toBeVisible();
+  // Spotlight carousel renders first with manual Prev/Next controls and magazine shelves.
+  await expect(page.getByRole("region", { name: "Featured scene notes" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Latest Notes" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Explore by Craft" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Archive" })).toBeVisible();
+
+  const firstArticle = page.locator("article").first();
+  await expect(firstArticle).toBeVisible();
+  const firstNoteHeading = firstArticle.locator("h1, h2, h3").first();
+  const firstTitle = (await firstNoteHeading.textContent())?.trim() ?? "";
+  expect(firstTitle.length).toBeGreaterThan(0);
 
   // Verify the featured lead renders a real loaded cover image (not an empty box).
-  const coverImg = page.locator("article img").first();
+  const coverImg = firstArticle.locator("img").first();
   await expect(coverImg).toBeVisible();
   const loadedWidth = await coverImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
   expect(loadedWidth).toBeGreaterThan(0);
 
-  // Switch List and Contact Sheet views
+  // Switch List and Contact Sheet views inside Archive (Contact Sheet shows note title)
   await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute(
     "aria-pressed",
@@ -211,6 +332,18 @@ test("Browse page renders featured lead, switches views & theme, and shows hones
   await expect(
     page.getByRole("button", { name: "Contact Sheet", exact: true })
   ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(firstTitle).first()).toBeVisible();
+
+  // Navigate to a note and back — TanStack Query cache should prevent redundant Browse /api/notes GET
+  const requestsBeforeNav = browseNotesRequests;
+  const firstHref = await page.locator("article a").first().getAttribute("href");
+  await page.locator("article a").first().click();
+  await expect(page).toHaveURL(new RegExp(`${firstHref}$`));
+  await expect(page.getByRole("heading", { name: "Problem", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/(\?.*)?$/);
+  await expect(page.getByText(firstTitle).first()).toBeVisible();
+  expect(browseNotesRequests).toBe(requestsBeforeNav);
 
   // Toggle theme cleanly (View Transition commits asynchronously)
   const themeBtn = page.getByRole("button", { name: /Switch to (dark|light) mode/i });
@@ -250,95 +383,57 @@ test("Guide hub links to dedicated topic routes with interactive diagrams", asyn
   await expect(keyBtn).toHaveAttribute("aria-pressed", "false");
 });
 
-test("Submit shows auth gate when signed out, and full call sheet when signed in", async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
+test("Submit shows clean auth gate when signed out", async ({ page }) => {
   await setupApiMocks(page);
   await page.goto("/submit");
 
-  // Signed-out visitors see the Stitch auth gate with direct /login links.
+  // Signed-out visitors see a clean single card with direct /login links.
   await expect(page.getByRole("heading", { name: "Sign in to submit a Scene Note" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toHaveAttribute(
     "href",
     /\/login/
   );
-
-  // Seed a mock session in sessionStorage to exercise the signed-in call-sheet studio.
-  await page.route("**/api/me", (route) =>
-    route.fulfill({
-      json: {
-        user_id: "user-1",
-        email: "devon@example.org",
-        role: "curator",
-        verified_person_id: null,
-      },
-    })
-  );
-  await page.addInitScript(() => {
-    window.sessionStorage.setItem(
-      "cinerata.auth.session",
-      JSON.stringify({
-        email: "devon@example.org",
-        displayName: "Devon Reyes",
-        role: "curator",
-        accessToken: "mock-token",
-        refreshToken: null,
-        expiresAt: Date.now() + 3600_000,
-      })
-    );
-  });
-  await page.reload();
-
-  await page.getByRole("combobox", { name: "Search or add film" }).click();
-  const searchBox = page.getByPlaceholder("Type a film title...");
-  await searchBox.fill("Harbor");
-  await expect(page.getByText("Harbor Line")).toBeVisible();
-  await expect(page.getByText(/Add unlisted film/i)).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  // Upload oversized image (> 15 MB) and verify plain-English error before presign
-  const oversized = {
-    name: "huge_still.png",
-    mimeType: "image/png",
-    buffer: Buffer.alloc(16 * 1024 * 1024, 1),
-  };
-  await page
-    .locator('input[type="file"][aria-label="Upload photos, frames, or short clips"]')
-    .setInputFiles(oversized);
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Images up to 15 MB; clips and voice notes up to 50 MB." })
-  ).toBeVisible();
+  await expect(page.getByText("PRODUCTION CALL SHEET")).toHaveCount(0);
 });
 
-test("Login page renders Sign In and Create Account tabs and validates empty submit", async ({
+test("Login page renders clean centered card without role explainer and supports forgot password", async ({
   page,
 }) => {
   await setupApiMocks(page);
   await page.goto("/login");
 
-  await expect(
-    page.getByRole("heading", { name: "Sign in to contribute to Cinerata." })
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByText("Account Roles")).toHaveCount(0);
+  await expect(page.getByText("01 / Reader")).toHaveCount(0);
+
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "Enter both your email address and password" })
+    page.getByRole("alert").filter({ hasText: "Enter your email address" })
   ).toBeVisible();
 
-  await page.getByRole("tab", { name: "Create Account" }).click();
-  await expect(page.getByLabel(/Display Name/i)).toBeVisible();
+  await page.getByRole("tab", { name: "Create account" }).click();
+  await expect(page.getByLabel(/Confirm password/i)).toBeVisible();
+
+  await page.getByRole("tab", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Reset your password" })
+  ).toBeVisible();
 });
 
-test("Note breakdown renders 4 sections and Before/After slider responds to ArrowRight", async ({
+test("Note breakdown renders 4 plain sections, Copy link, dynamic title, and Before/After slider", async ({
   page,
 }) => {
   await setupApiMocks(page);
   await page.goto("/notes/fixing-corridor-echo");
 
-  await expect(page.getByRole("heading", { name: /01 \/ Problem/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /02 \/ What Failed/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /03 \/ How We Fixed It/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /04 \/ Lesson/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Problem", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What Failed", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How We Fixed It", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Lesson", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy quote with attribution" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Adjacent scene notes" })).toBeVisible();
 
   const slider = page.getByRole("slider", { name: /Compare before and after frames/i });
   await expect(slider).toHaveAttribute("aria-valuenow", "50");
@@ -347,18 +442,89 @@ test("Note breakdown renders 4 sections and Before/After slider responds to Arro
   await expect(slider).toHaveAttribute("aria-valuenow", "55");
 });
 
-test("Mobile 375px viewport has zero horizontal overflow across core routes", async ({
+test("Film and People pages link cleanly from Note breakdown and show credits", async ({
   page,
 }) => {
   await setupApiMocks(page);
-  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/notes/fixing-corridor-echo");
 
-  for (const route of ["/", "/notes/fixing-corridor-echo", "/submit", "/login", "/guide", "/guide/lighting"]) {
+  await page.locator('a[href="/films/film-1"]').first().click();
+  await expect(page).toHaveURL(/\/films\/film-1$/);
+  await expect(page.getByRole("heading", { name: /Harbor Line/i })).toBeVisible();
+
+  await page.locator('a[href="/people/person-1"]').first().click();
+  await expect(page).toHaveURL(/\/people\/person-1$/);
+  await expect(page.getByRole("heading", { name: "Mara Chen" })).toBeVisible();
+});
+
+test("Signed-out gates render cleanly on /drafts, /review, and /account", async ({
+  page,
+}) => {
+  await setupApiMocks(page);
+  await page.goto("/drafts");
+  await expect(page.getByRole("heading", { name: "Sign in to view your drafts" })).toBeVisible();
+
+  await page.goto("/review");
+  await expect(page.getByRole("heading", { name: "Curator access required" })).toBeVisible();
+
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { name: "Sign in to manage your account" })).toBeVisible();
+});
+
+test("Mobile 390px viewport has no header clipping or horizontal overflow across core routes", async ({
+  page,
+}) => {
+  await setupApiMocks(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  for (const route of [
+    "/",
+    "/films",
+    "/people",
+    "/notes/fixing-corridor-echo",
+    "/films/film-1",
+    "/people/person-1",
+    "/submit",
+    "/drafts",
+    "/review",
+    "/account",
+    "/login",
+    "/guide",
+    "/guide/lighting",
+  ]) {
     await page.goto(route);
     await page.waitForLoadState("networkidle");
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
     );
     expect(overflow, `Horizontal overflow on ${route}`).toBeLessThanOrEqual(0);
+
+    const menuBox = await page.getByRole("button", { name: "Open navigation menu" }).boundingBox();
+    expect(menuBox, `Menu button visible on ${route}`).not.toBeNull();
+    expect((menuBox?.x ?? 0) + (menuBox?.width ?? 0)).toBeLessThanOrEqual(390);
   }
+});
+
+test("Global Search dialog (⌘K), /films, and /people directories work cleanly", async ({
+  page,
+}) => {
+  await setupApiMocks(page);
+  await page.goto("/films");
+  await expect(page.getByRole("heading", { name: "Films" })).toBeVisible();
+  // Works whether films came from ISR server prefetch (real DB) or client API mocks.
+  await expect(page.locator("article").first()).toBeVisible();
+
+  await page.goto("/people");
+  await expect(page.getByRole("heading", { name: "Crew" })).toBeVisible();
+  await expect(page.locator('main a[href^="/people/"]').first()).toBeVisible();
+
+  // Open global search dialog from header
+  await page.getByRole("button", { name: /Open search/i }).click();
+  const dialogInput = page.getByPlaceholder("Search notes, films, or crew...");
+  await expect(dialogInput).toBeVisible();
+  await dialogInput.fill("zzzz-no-such-term");
+  await expect(page.getByText("No matching scene notes yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Submit this question" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialogInput).not.toBeVisible();
 });

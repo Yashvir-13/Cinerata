@@ -5,16 +5,22 @@ import type {
   Department,
   DraftNotePayload,
   DraftNoteResponse,
+  FilmDetail,
+  FilmDirectoryItem,
   FilmLookupItem,
   LookupResponse,
   NoteDetail,
+  NoteQueueItem,
   NoteSummary,
+  PersonDetail,
+  PersonDirectoryItem,
   PersonLookupItem,
   PresignUploadRequest,
   PresignUploadResponse,
   SearchResponse,
   SubmissionRequest,
   SubmissionResponse,
+  UpdateNoteRequest,
 } from "./types";
 
 const DEFAULT_API_URL = "http://localhost:8000";
@@ -91,7 +97,7 @@ export interface ListNotesParams {
 
 export const api = {
   getDepartments(signal?: AbortSignal): Promise<Partial<Record<Department, number>>> {
-    return requestJson("/api/departments", { signal, cache: "no-store" });
+    return requestJson("/api/departments", { signal });
   },
 
   listNotes(params: ListNotesParams = {}, signal?: AbortSignal): Promise<NoteSummary[]> {
@@ -103,11 +109,11 @@ export const api = {
     if (params.limit != null) query.set("limit", String(params.limit));
     if (params.offset != null) query.set("offset", String(params.offset));
     const qs = query.toString();
-    return requestJson(`/api/notes${qs ? `?${qs}` : ""}`, { signal, cache: "no-store" });
+    return requestJson(`/api/notes${qs ? `?${qs}` : ""}`, { signal });
   },
 
   getNoteBySlug(slug: string, signal?: AbortSignal): Promise<NoteDetail> {
-    return requestJson(`/api/notes/${encodeURIComponent(slug)}`, { signal, cache: "no-store" });
+    return requestJson(`/api/notes/${encodeURIComponent(slug)}`, { signal });
   },
 
   searchNotes(
@@ -124,7 +130,7 @@ export const api = {
     if (params.department) query.set("department", params.department);
     if (params.budget_tier) query.set("budget_tier", params.budget_tier);
     if (params.limit != null) query.set("limit", String(params.limit));
-    return requestJson(`/api/search?${query.toString()}`, { signal, cache: "no-store" });
+    return requestJson(`/api/search?${query.toString()}`, { signal });
   },
 
   lookupFilms(q: string, signal?: AbortSignal): Promise<LookupResponse<FilmLookupItem>> {
@@ -177,6 +183,96 @@ export const api = {
       token,
     });
   },
+
+  listMyNotes(token: string, signal?: AbortSignal): Promise<NoteQueueItem[]> {
+    return requestJson("/api/notes/mine", { token, signal, cache: "no-store" });
+  },
+
+  listReviewQueue(token: string, signal?: AbortSignal): Promise<NoteQueueItem[]> {
+    return requestJson("/api/queue", { token, signal, cache: "no-store" });
+  },
+
+  updateNote(
+    noteId: string,
+    body: UpdateNoteRequest,
+    token: string
+  ): Promise<{ id: string; slug: string; status: string; mismatched_quotes: string[] }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      token,
+    });
+  },
+
+  submitForReview(noteId: string, token: string): Promise<{ id: string; status: string }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/submit-for-review`, {
+      method: "POST",
+      token,
+    });
+  },
+
+  retryDraft(
+    noteId: string,
+    token: string
+  ): Promise<{ id: string; slug: string; status: string; mismatched_quotes: string[] }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/retry-draft`, {
+      method: "POST",
+      token,
+    });
+  },
+
+  verifyContributor(
+    noteId: string,
+    token: string
+  ): Promise<{ id: string; contributor_verified: boolean }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/verify-contributor`, {
+      method: "POST",
+      token,
+    });
+  },
+
+  unpublishNote(
+    noteId: string,
+    token: string
+  ): Promise<{ id: string; slug: string; status: string }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/unpublish`, {
+      method: "POST",
+      token,
+    });
+  },
+
+  async deleteNote(noteId: string, token: string): Promise<void> {
+    const response = await fetch(`${getBaseUrl()}/api/notes/id/${encodeURIComponent(noteId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      let detail = `Request failed (${response.status}).`;
+      try {
+        const payload = (await response.json()) as { detail?: string };
+        if (payload.detail) detail = payload.detail;
+      } catch {
+        // Use fallback status text.
+      }
+      throw new ApiError(response.status, detail);
+    }
+  },
+
+  listFilms(signal?: AbortSignal): Promise<FilmDirectoryItem[]> {
+    return requestJson("/api/films", { signal });
+  },
+
+  listPeople(signal?: AbortSignal): Promise<PersonDirectoryItem[]> {
+    return requestJson("/api/people", { signal });
+  },
+
+  getFilm(id: string, signal?: AbortSignal): Promise<FilmDetail> {
+    return requestJson(`/api/films/${encodeURIComponent(id)}`, { signal });
+  },
+
+  getPerson(id: string, signal?: AbortSignal): Promise<PersonDetail> {
+    return requestJson(`/api/people/${encodeURIComponent(id)}`, { signal });
+  },
 };
 
 /** Upload a validated File directly to a presigned PUT URL with progress updates. */
@@ -211,124 +307,4 @@ export function uploadFileWithProgress(
     });
     xhr.send(file);
   });
-}
-
-/** Optional client-side Supabase email/password sign-in via REST (zero extra SDK weight). */
-export function isSupabaseAuthConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()
-  );
-}
-
-export interface SupabaseAuthSession {
-  access_token: string;
-  refresh_token?: string;
-  expires_in?: number;
-  user?: {
-    id?: string;
-    email?: string;
-    user_metadata?: { display_name?: string; full_name?: string };
-  };
-}
-
-function getSupabaseConfig(): { url: string; anonKey: string } {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, "");
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!url || !anonKey) {
-    throw new Error("Sign-in is not configured in this environment.");
-  }
-  return { url, anonKey };
-}
-
-export async function signInWithSupabasePassword(
-  email: string,
-  password: string
-): Promise<SupabaseAuthSession> {
-  const { url, anonKey } = getSupabaseConfig();
-  const response = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: {
-      apikey: anonKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ email, password }),
-  });
-  const payload = (await response.json().catch(() => ({}))) as SupabaseAuthSession & {
-    error_description?: string;
-    msg?: string;
-  };
-  if (!response.ok || !payload.access_token) {
-    throw new Error(
-      payload.error_description || payload.msg || "Email or password was not recognized."
-    );
-  }
-  return payload;
-}
-
-export async function signUpWithSupabasePassword(
-  email: string,
-  password: string,
-  displayName?: string
-): Promise<{ session: SupabaseAuthSession | null; needsConfirmation: boolean }> {
-  const { url, anonKey } = getSupabaseConfig();
-  const response = await fetch(`${url}/auth/v1/signup`, {
-    method: "POST",
-    headers: {
-      apikey: anonKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      data: displayName?.trim() ? { display_name: displayName.trim() } : undefined,
-    }),
-  });
-  const payload = (await response.json().catch(() => ({}))) as SupabaseAuthSession & {
-    error_description?: string;
-    msg?: string;
-  };
-  if (!response.ok) {
-    throw new Error(
-      payload.error_description || payload.msg || "Could not create your account right now."
-    );
-  }
-  if (payload.access_token) {
-    return { session: payload, needsConfirmation: false };
-  }
-  return { session: null, needsConfirmation: true };
-}
-
-export async function refreshSupabaseSession(
-  refreshToken: string
-): Promise<SupabaseAuthSession> {
-  const { url, anonKey } = getSupabaseConfig();
-  const response = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
-    method: "POST",
-    headers: {
-      apikey: anonKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  const payload = (await response.json().catch(() => ({}))) as SupabaseAuthSession;
-  if (!response.ok || !payload.access_token) {
-    throw new Error("Session expired. Please sign in again.");
-  }
-  return payload;
-}
-
-export async function signOutFromSupabase(accessToken: string): Promise<void> {
-  try {
-    const { url, anonKey } = getSupabaseConfig();
-    await fetch(`${url}/auth/v1/logout`, {
-      method: "POST",
-      headers: {
-        apikey: anonKey,
-        Authorization: `Bearer ${accessToken}`,
-      },
-    });
-  } catch {
-    // Clearing local session state is sufficient if the remote logout call drops.
-  }
 }

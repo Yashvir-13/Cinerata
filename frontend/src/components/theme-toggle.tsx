@@ -74,10 +74,29 @@ export function ThemeToggle() {
     };
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!reducedMotion && "startViewTransition" in document) {
-      (document as Document & { startViewTransition: (cb: () => void) => void }).startViewTransition(
-        applyTheme
-      );
+    const canTransition =
+      !reducedMotion &&
+      document.visibilityState === "visible" &&
+      "startViewTransition" in document;
+
+    if (canTransition) {
+      try {
+        const transition = (
+          document as Document & {
+            startViewTransition: (cb: () => void) => {
+              ready?: Promise<void>;
+              finished?: Promise<void>;
+              updateCallbackDone?: Promise<void>;
+            };
+          }
+        ).startViewTransition(applyTheme);
+        // Prevent aborted snapshot captures (e.g. rapid toggles) from surfacing as unhandled errors.
+        void transition.ready?.catch(() => {});
+        void transition.finished?.catch(() => {});
+        void transition.updateCallbackDone?.catch(() => {});
+      } catch {
+        applyTheme();
+      }
     } else {
       applyTheme();
     }

@@ -13,7 +13,7 @@ export default function GuideHubPage() {
     <div className="mx-auto max-w-[1280px] px-5 pt-10 pb-24 sm:px-8 sm:pt-12 lg:px-12">
       <header className="border-b border-hairline pb-8">
         <div className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
-          Visual Handbook · 06 Core Crafts
+          Filmmaking Handbook
         </div>
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <h1
@@ -33,9 +33,8 @@ export default function GuideHubPage() {
           <article key={topic.slug} className="editorial-entry border-t border-hairline pt-6">
             <Link href={`/guide/${topic.slug}`} className="group flex h-full flex-col justify-between gap-6">
               <div>
-                <div className="mb-4 flex items-center justify-between font-mono text-xs uppercase tracking-[0.08em] tabular-nums">
-                  <span className="text-accent">[{topic.index}]</span>
-                  <span className="text-muted">{topic.label}</span>
+                <div className="mb-4 font-mono text-xs uppercase tracking-[0.08em] text-accent">
+                  {topic.label}
                 </div>
                 <EditorialImage
                   src={topic.coverImage}

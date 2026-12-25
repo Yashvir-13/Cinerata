@@ -167,6 +167,8 @@ class TmdbLookupClient:
                     "title": raw.get("title") or "",
                     "year": _extract_year(raw.get("release_date")),
                     "poster_url": _image_url(raw.get("poster_path"), "w342"),
+                    # Native 16:9 widescreen frame for hero spotlights and editorial cards.
+                    "backdrop_url": _image_url(raw.get("backdrop_path"), "w1280"),
                     "source": "tmdb",
                 }
             )
@@ -266,6 +268,7 @@ class MergedLookupService:
                 "title": row.title,
                 "year": row.year,
                 "poster_url": row.poster_url,
+                "backdrop_url": row.backdrop_url,
                 "budget_tier": row.budget_tier,
                 "source": "local",
             }

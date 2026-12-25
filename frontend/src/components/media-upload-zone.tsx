@@ -195,7 +195,7 @@ export function MediaUploadZone({
     <section className="border border-hairline bg-mat p-5 sm:p-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
         <span className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
-          02 / Photos, Frames &amp; Clips
+          Photos, Frames &amp; Clips
         </span>
         <button
           type="button"

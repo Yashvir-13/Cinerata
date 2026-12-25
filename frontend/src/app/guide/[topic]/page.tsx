@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { TopicLayout } from "@/components/guide/topic-layout";
 import { getGuideTopicBySlug, GUIDE_TOPICS } from "@/data/guide-topics";
+import { fetchServerNotes } from "@/lib/server-api";
 
 export function generateStaticParams() {
   return GUIDE_TOPICS.map((topic) => ({ topic: topic.slug }));
@@ -32,6 +33,14 @@ export default async function GuideTopicPage({
   const topic = GUIDE_TOPICS[idx];
   const prevTopic = idx > 0 ? GUIDE_TOPICS[idx - 1] : undefined;
   const nextTopic = idx < GUIDE_TOPICS.length - 1 ? GUIDE_TOPICS[idx + 1] : undefined;
+  const initialNotes = await fetchServerNotes({ department: topic.department, limit: 4 });
 
-  return <TopicLayout topic={topic} prevTopic={prevTopic} nextTopic={nextTopic} />;
+  return (
+    <TopicLayout
+      topic={topic}
+      prevTopic={prevTopic}
+      nextTopic={nextTopic}
+      initialNotes={initialNotes}
+    />
+  );
 }

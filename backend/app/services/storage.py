@@ -1,5 +1,6 @@
 """Upload validation, safe UUID object keys, and Supabase Storage presigned uploads."""
 
+import re
 from dataclasses import dataclass
 from typing import Self
 from urllib.parse import quote
@@ -150,15 +151,32 @@ def build_object_key(purpose: str, content_type: str) -> str:
     return f"{clean_purpose}/{uuid4().hex}{ext}"
 
 
+_YOUTUBE_ID_RE = re.compile(
+    r"(?:youtu\.be/|youtube\.com/(?:watch\?v=|embed/|shorts/|live/)|youtube-nocookie\.com/embed/)([\w-]{6,20})"
+)
+
+
+def _youtube_thumbnail_url(url: str | None) -> str | None:
+    if not url:
+        return None
+    match = _YOUTUBE_ID_RE.search(url)
+    if not match:
+        return None
+    return f"https://i.ytimg.com/vi/{match.group(1)}/hqdefault.jpg"
+
+
 def resolve_note_cover(
     media_json: list[dict[str, object]],
     poster_url: str | None,
     storage: object | None = None,
+    source_url: str | None = None,
+    source_embed_url: str | None = None,
+    backdrop_url: str | None = None,
 ) -> tuple[str | None, bool]:
-    """Pick the best visual cover for a Scene Note card (still first, TMDB poster fallback).
+    """Pick the best visual cover: still, YouTube thumbnail, 16:9 backdrop, or 2:3 poster.
 
-    Returns `(url, is_poster)` so the frontend can frame widescreen stills full-bleed
-    and portrait posters uncropped inside the mat.
+    Returns `(url, is_poster)` so the frontend frames widescreen art full-bleed
+    and portrait TMDB posters uncropped on a plain mat (no derivative edits).
     """
     preferred_order = ("after", "bts", "before")
     chosen_key: str | None = None
@@ -182,8 +200,15 @@ def resolve_note_cover(
                 resolved = str(storage.public_url(chosen_key))
                 return resolved, False
             except Exception:
-                # Fall back to the film poster if Supabase Storage env vars are absent.
+                # Fall back if Supabase Storage env vars are absent.
                 pass
+
+    yt_thumb = _youtube_thumbnail_url(source_embed_url) or _youtube_thumbnail_url(source_url)
+    if yt_thumb:
+        return yt_thumb, False
+
+    if backdrop_url and backdrop_url.strip():
+        return backdrop_url.strip(), False
 
     if poster_url and poster_url.strip():
         return poster_url.strip(), True
@@ -243,6 +268,14 @@ class SupabaseStorageService:
             unavailable_message="Storage service is temporarily unavailable",
         )
 
+    def _auth_headers(self) -> dict[str, str]:
+        headers = {"apikey": self._service_key}
+        # Newer `sb_secret_` keys must only be sent in `apikey`, never in `Authorization: Bearer`.
+        # Legacy JWT `service_role` keys still expect `Authorization: Bearer`.
+        if not self._service_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self._service_key}"
+        return headers
+
     async def presign_put(self, key: str, content_type: str, expires_s: int = 600) -> str:
         """Create a one-time signed upload URL for the validated object key.
 
@@ -260,14 +293,10 @@ class SupabaseStorageService:
             f"{self._base_url}/storage/v1/object/upload/sign/{self._bucket}/{encoded_key}"
         )
         headers = {
-            "apikey": self._service_key,
+            **self._auth_headers(),
             # Keep upsert off so a random UUID key cannot silently overwrite an existing file.
             "x-upsert": "false",
         }
-        # Newer `sb_secret_` keys must only be sent in `apikey`, never in `Authorization: Bearer`.
-        # Legacy JWT `service_role` keys still expect `Authorization: Bearer`.
-        if not self._service_key.startswith("sb_secret_"):
-            headers["Authorization"] = f"Bearer {self._service_key}"
 
         response = await self._post_sign(sign_url, headers)
 
@@ -283,6 +312,32 @@ class SupabaseStorageService:
         if raw_url.startswith(("http://", "https://")):
             return raw_url
         return f"{self._base_url}/storage/v1/{raw_url.lstrip('/')}"
+
+    async def download_object(self, key: str) -> tuple[bytes, str]:
+        """Download an uploaded object's bytes and MIME type with bounded retry and size cap."""
+        self._ensure_configured()
+        safe_key = _validate_object_key(key)
+        encoded_key = quote(safe_key, safe="/")
+        object_url = f"{self._base_url}/storage/v1/object/{self._bucket}/{encoded_key}"
+        headers = self._auth_headers()
+
+        response = await request_with_retry(
+            send=lambda client: client.get(object_url, headers=headers, timeout=30.0),
+            http_client=self._http_client,
+            max_retries=self._max_retries,
+            retry_delay_s=self._retry_delay_s,
+            error_factory=StorageUnavailableError,
+            unavailable_message="Storage service is temporarily unavailable",
+        )
+
+        # Reject oversized objects before passing audio bytes onward to Whisper/Deepgram.
+        if len(response.content) > MAX_MEDIA_BYTES:
+            raise StorageValidationError("Stored file exceeds the 50 MB limit.")
+
+        content_type = _normalize_mime(
+            response.headers.get("content-type", "application/octet-stream")
+        )
+        return response.content, content_type or "application/octet-stream"
 
     def public_url(self, key: str) -> str:
         """Return the public read URL for an uploaded object in the configured bucket."""

@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import { GuideDiagramBySlug } from "./guide-diagrams";
 import { fromNoteSummary, NoteCard } from "@/components/note-card";
 import { api } from "@/lib/api";
+import { queryKeys } from "@/lib/query-keys";
 import type { GuideTopic } from "@/data/guide-topics";
 import type { NoteSummary } from "@/lib/types";
 
@@ -14,36 +16,34 @@ interface TopicLayoutProps {
   topic: GuideTopic;
   prevTopic?: GuideTopic;
   nextTopic?: GuideTopic;
+  initialNotes?: NoteSummary[] | null;
 }
 
-export function TopicLayout({ topic, prevTopic, nextTopic }: TopicLayoutProps) {
-  const [notes, setNotes] = React.useState<NoteSummary[]>([]);
+export function TopicLayout({
+  topic,
+  prevTopic,
+  nextTopic,
+  initialNotes,
+}: TopicLayoutProps) {
+  const notesQuery = useQuery({
+    queryKey: queryKeys.notes({ department: topic.department, limit: 4 }),
+    queryFn: ({ signal }) =>
+      api.listNotes({ department: topic.department, limit: 4 }, signal),
+    initialData: initialNotes ?? undefined,
+  });
 
-  React.useEffect(() => {
-    const controller = new AbortController();
-    api
-      .listNotes({ department: topic.department, limit: 4 }, controller.signal)
-      .then((rows) => {
-        if (!controller.signal.aborted) setNotes(rows);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setNotes([]);
-      });
-    return () => controller.abort();
-  }, [topic.department]);
+  const notes = notesQuery.data ?? [];
 
   return (
     <article className="mx-auto max-w-[1280px] px-5 pt-10 pb-24 sm:px-8 lg:px-12">
       {/* Breadcrumb & title */}
       <header className="border-b border-hairline pb-8">
-        <div className="mb-4 flex items-center gap-3 font-mono text-xs uppercase tracking-[0.08em] text-muted tabular-nums">
+        <div className="mb-4 flex items-center gap-2.5 font-mono text-xs uppercase tracking-[0.08em] text-muted">
           <Link href="/guide" className="hover:text-ink">
             Guide
           </Link>
           <span aria-hidden="true">/</span>
-          <span className="text-accent">
-            {topic.index} / {topic.label}
-          </span>
+          <span className="text-accent">{topic.label}</span>
         </div>
         <h1
           tabIndex={-1}
@@ -80,14 +80,9 @@ export function TopicLayout({ topic, prevTopic, nextTopic }: TopicLayoutProps) {
             <h2 className="mb-4 font-mono text-xs uppercase tracking-[0.08em] text-ink">
               Practical Habits on Set
             </h2>
-            <ul className="max-w-[62ch] space-y-3 text-[0.9375rem] leading-relaxed text-ink">
+            <ul className="max-w-[62ch] list-disc space-y-3 pl-5 text-[0.9375rem] leading-relaxed text-ink marker:text-accent">
               {topic.practicalRules.map((rule, idx) => (
-                <li key={idx} className="flex gap-3">
-                  <span className="font-mono text-xs text-accent tabular-nums pt-1">
-                    [0{idx + 1}]
-                  </span>
-                  <span>{rule}</span>
-                </li>
+                <li key={idx}>{rule}</li>
               ))}
             </ul>
           </div>
@@ -144,7 +139,12 @@ export function TopicLayout({ topic, prevTopic, nextTopic }: TopicLayoutProps) {
           </Link>
         </div>
 
-        {notes.length === 0 ? (
+        {notesQuery.isPending ? (
+          <div className="grid grid-cols-1 gap-x-10 gap-y-10 md:grid-cols-2">
+            <div className="editorial-skeleton h-64 w-full" />
+            <div className="editorial-skeleton h-64 w-full" />
+          </div>
+        ) : notes.length === 0 ? (
           <div className="border border-hairline bg-mat p-6">
             <p className="text-sm text-muted">
               No published {topic.label.toLowerCase()} scene notes yet.{" "}
@@ -156,11 +156,10 @@ export function TopicLayout({ topic, prevTopic, nextTopic }: TopicLayoutProps) {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-x-10 gap-y-10 md:grid-cols-2">
-            {notes.map((note, idx) => (
+            {notes.map((note) => (
               <NoteCard
                 key={note.id}
                 note={fromNoteSummary(note)}
-                index={idx}
                 variant="editorial"
               />
             ))}
@@ -179,9 +178,7 @@ export function TopicLayout({ topic, prevTopic, nextTopic }: TopicLayoutProps) {
             className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>
-              {prevTopic.index} {prevTopic.label}
-            </span>
+            <span>{prevTopic.label}</span>
           </Link>
         ) : (
           <Link
@@ -198,9 +195,7 @@ export function TopicLayout({ topic, prevTopic, nextTopic }: TopicLayoutProps) {
             href={`/guide/${nextTopic.slug}`}
             className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.08em] text-ink underline decoration-accent underline-offset-4 hover:text-accent sm:ml-auto"
           >
-            <span>
-              {nextTopic.index} {nextTopic.label}
-            </span>
+            <span>{nextTopic.label}</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         )}

@@ -12,6 +12,7 @@ interface EditorialImageProps {
   /** When true, frames a portrait TMDB poster uncropped over a soft tinted backdrop. */
   isPoster?: boolean;
   priority?: boolean;
+  fetchPriority?: "high" | "low";
   className?: string;
   style?: React.CSSProperties;
 }
@@ -25,6 +26,7 @@ export function EditorialImage({
   filmTitle,
   isPoster = false,
   priority = false,
+  fetchPriority,
   className,
   style,
 }: EditorialImageProps) {
@@ -39,23 +41,16 @@ export function EditorialImage({
       <div className={cn("relative w-full overflow-hidden bg-surface-high", aspectClass)}>
         {src ? (
           isPoster ? (
-            <>
-              {/* Subtle blurred backdrop fills 16:9 margins while keeping portrait poster uncropped */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={src}
-                alt=""
-                aria-hidden="true"
-                className="absolute inset-0 block h-full w-full scale-110 object-cover opacity-30 blur-xl"
-              />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={src}
-                alt={alt}
-                loading={priority ? "eager" : "lazy"}
-                className="relative z-10 mx-auto block h-full w-auto max-w-full object-contain py-2"
-              />
-            </>
+            // Keep TMDB posters completely uncropped and unaltered on a plain gallery mat
+            // (no blurred derivative copy behind the image, per TMDB API Terms of Use).
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={src}
+              alt={alt}
+              loading={priority ? "eager" : "lazy"}
+              fetchPriority={fetchPriority}
+              className="mx-auto block h-full w-auto max-w-full object-contain py-2"
+            />
           ) : (
             // Plain <img> keeps remote Supabase/TMDB frames fast and unclipped inside gallery mats.
             // eslint-disable-next-line @next/next/no-img-element
@@ -63,6 +58,7 @@ export function EditorialImage({
               src={src}
               alt={alt}
               loading={priority ? "eager" : "lazy"}
+              fetchPriority={fetchPriority}
               className="block h-full w-full object-cover"
             />
           )

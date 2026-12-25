@@ -28,6 +28,11 @@ interface DraftReviewPanelProps {
   draft: DraftNotePayload | null;
   onChange: (draft: DraftNotePayload) => void;
   onApprove: () => void;
+  canPublish?: boolean;
+  onSave?: () => void;
+  isSaving?: boolean;
+  onSubmitForReview?: () => void;
+  isSubmittingReview?: boolean;
   isSubmitting: boolean;
   submitStage: string | null;
   isPublishing: boolean;
@@ -41,6 +46,11 @@ export function DraftReviewPanel({
   draft,
   onChange,
   onApprove,
+  canPublish = true,
+  onSave,
+  isSaving = false,
+  onSubmitForReview,
+  isSubmittingReview = false,
   isSubmitting,
   submitStage,
   isPublishing,
@@ -93,10 +103,10 @@ export function DraftReviewPanel({
 
         <ol className="divide-y divide-hairline border-t border-hairline">
           {[
-            ["01 / Problem", "What went wrong or felt stuck during the scene"],
-            ["02 / What Failed", "First approach that didn't hold up"],
-            ["03 / How We Fixed It", "Practical solution the crew used"],
-            ["04 / Lesson", "Takeaway for the next shoot"],
+            ["Problem", "What went wrong or felt stuck during the scene"],
+            ["What Failed", "First approach that didn't hold up"],
+            ["How We Fixed It", "Practical solution the crew used"],
+            ["Lesson", "Takeaway for the next shoot"],
           ].map(([label, hint]) => (
             <li key={label} className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
               <span className="font-mono text-xs uppercase tracking-[0.08em] text-muted">
@@ -214,10 +224,10 @@ export function DraftReviewPanel({
 
         {(
           [
-            ["problem", "01 / Problem", 3],
-            ["failed_attempt", "02 / What Failed", 3],
-            ["fix", "03 / How We Fixed It", 4],
-            ["lesson", "04 / Lesson", 2],
+            ["problem", "Problem", 3],
+            ["failed_attempt", "What Failed (optional)", 3],
+            ["fix", "How We Fixed It", 4],
+            ["lesson", "Lesson (optional)", 2],
           ] as const
         ).map(([key, label, rows]) => (
           <div key={key} className="border-t border-hairline pt-5">
@@ -230,7 +240,7 @@ export function DraftReviewPanel({
             <textarea
               id={`draft-${key}`}
               rows={rows}
-              value={draft[key]}
+              value={draft[key] ?? ""}
               onChange={(event) => updateField(key, event.target.value)}
               className="w-full border border-hairline bg-bg p-3 text-[0.9375rem] leading-relaxed text-ink focus:border-ink focus:outline-none"
             />
@@ -278,8 +288,28 @@ export function DraftReviewPanel({
                     rows={2}
                     value={q.quote}
                     onChange={(event) => updateQuote(idx, { quote: event.target.value })}
-                    className="w-full border border-hairline bg-surface-bright p-2 text-sm text-ink focus:border-ink focus:outline-none"
+                    className="mb-2 w-full border border-hairline bg-surface-bright p-2 text-sm text-ink focus:border-ink focus:outline-none"
                   />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      aria-label="Quote speaker"
+                      value={q.speaker ?? ""}
+                      onChange={(event) => updateQuote(idx, { speaker: event.target.value || null })}
+                      placeholder="Speaker (e.g. Greig Fraser)"
+                      className="border border-hairline bg-surface-bright px-2.5 py-1.5 text-xs text-ink placeholder:text-muted focus:border-ink focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Speaker role"
+                      value={q.speaker_role ?? ""}
+                      onChange={(event) =>
+                        updateQuote(idx, { speaker_role: event.target.value || null })
+                      }
+                      placeholder="Role (e.g. Cinematographer)"
+                      className="border border-hairline bg-surface-bright px-2.5 py-1.5 text-xs text-ink placeholder:text-muted focus:border-ink focus:outline-none"
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -340,21 +370,46 @@ export function DraftReviewPanel({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-5">
-          <Button
-            type="button"
-            variant="accent"
-            size="lg"
-            className="w-full sm:w-auto sm:flex-1"
-            disabled={isPublishing || Boolean(publishedNote)}
-            onClick={onApprove}
-          >
-            {isPublishing
-              ? "Publishing..."
-              : publishedNote
-                ? "Published"
-                : "Approve & Publish"}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-5">
+          {onSave && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={isSaving || isPublishing}
+              onClick={onSave}
+            >
+              {isSaving ? "Saving..." : canPublish ? "Save changes" : "Save draft"}
+            </Button>
+          )}
+
+          {canPublish ? (
+            <Button
+              type="button"
+              variant="accent"
+              size="lg"
+              className="w-full sm:w-auto sm:flex-1"
+              disabled={isPublishing || Boolean(publishedNote)}
+              onClick={onApprove}
+            >
+              {isPublishing
+                ? "Publishing..."
+                : publishedNote
+                  ? "Published"
+                  : "Approve & Publish"}
+            </Button>
+          ) : onSubmitForReview ? (
+            <Button
+              type="button"
+              variant="accent"
+              size="lg"
+              className="w-full sm:w-auto sm:flex-1"
+              disabled={isSubmittingReview || isSaving}
+              onClick={onSubmitForReview}
+            >
+              {isSubmittingReview ? "Submitting..." : "Submit for review"}
+            </Button>
+          ) : null}
         </div>
 
         {publishedNote && (

@@ -49,6 +49,17 @@ export interface QuoteItem {
   start_ms: number;
   end_ms?: number | null;
   verified: boolean;
+  speaker?: string | null;
+  speaker_role?: string | null;
+  source_name?: string | null;
+}
+
+export interface LeadQuotePreview {
+  quote: string;
+  start_ms: number;
+  speaker?: string | null;
+  speaker_role?: string | null;
+  source_name?: string | null;
 }
 
 export interface MediaItem {
@@ -65,6 +76,7 @@ export interface CreditInput {
   role: CreditRole;
   job_title?: string | null;
   tmdb_person_id?: number | null;
+  person_id?: string | null;
   character_name?: string | null;
   profile_url?: string | null;
 }
@@ -85,12 +97,16 @@ export interface NoteSummary {
   title: string;
   department: Department;
   problem: string;
+  source_name?: string | null;
+  diagram_key?: string | null;
+  lead_quote?: LeadQuotePreview | null;
   tags: string[];
   film_title: string;
   film_year: number | null;
   budget_tier: BudgetTier;
   cover_url?: string | null;
   poster_url?: string | null;
+  backdrop_url?: string | null;
   cover_is_poster?: boolean;
   quote_count?: number;
   media_count?: number;
@@ -99,32 +115,45 @@ export interface NoteSummary {
   published_at: string | null;
 }
 
+export interface NoteNavSummary {
+  slug: string;
+  title: string;
+  film_title: string;
+}
+
 export interface NoteDetail {
   id: string;
   slug: string;
   title: string;
   department: Department;
   problem: string;
-  failed_attempt: string;
+  failed_attempt: string | null;
   fix: string;
-  lesson: string;
+  lesson: string | null;
   tags: string[];
   quotes: QuoteItem[];
   media: MediaItem[];
   source_type: SourceType;
   source_url: string | null;
+  source_name?: string | null;
+  diagram_key?: string | null;
   status: NoteStatus;
   submitted_by_kind: ContributorKind;
   submitted_by_name: string | null;
   contributor_verified: boolean;
+  film_id: string;
   film_title: string;
   film_year: number | null;
   budget_tier: BudgetTier;
   source_embed_url?: string | null;
   poster_url?: string | null;
+  backdrop_url?: string | null;
   credits: CreditInput[];
   published_at: string | null;
   created_at: string | null;
+  updated_at?: string | null;
+  prev_note?: NoteNavSummary | null;
+  next_note?: NoteNavSummary | null;
 }
 
 export interface SearchResultItem {
@@ -141,6 +170,7 @@ export interface SearchResultItem {
   score: number;
   cover_url?: string | null;
   poster_url?: string | null;
+  backdrop_url?: string | null;
   cover_is_poster?: boolean;
 }
 
@@ -213,9 +243,11 @@ export interface DraftNotePayload {
   title: string;
   department: Department;
   problem: string;
-  failed_attempt: string;
+  failed_attempt: string | null;
   fix: string;
-  lesson: string;
+  lesson: string | null;
+  source_name?: string | null;
+  diagram_key?: string | null;
   tags: string[];
   quotes: QuoteItem[];
 }
@@ -223,12 +255,110 @@ export interface DraftNotePayload {
 export interface DraftNoteResponse extends DraftNotePayload {
   id: string;
   slug: string;
+  film_id?: string;
+  film_title?: string;
+  film_year?: number | null;
+  media?: MediaItem[];
+  source_type?: SourceType;
+  source_url?: string | null;
   mismatched_quotes: string[];
   raw_transcript: string;
   status: NoteStatus;
   submitted_by_kind: ContributorKind;
   submitted_by_name: string | null;
   contributor_verified: boolean;
+  can_publish?: boolean;
+}
+
+export interface UpdateNoteRequest extends DraftNotePayload {
+  media?: Array<Omit<MediaItem, "preview_url">>;
+}
+
+export interface NoteQueueItem {
+  id: string;
+  slug: string;
+  title: string;
+  department: Department;
+  status: NoteStatus;
+  film_id: string;
+  film_title: string;
+  film_year: number | null;
+  submitted_by_kind: ContributorKind;
+  submitted_by_name?: string | null;
+  contributor_verified: boolean;
+  quote_count: number;
+  verified_quote_count: number;
+  published_at?: string | null;
+  created_at: string | null;
+}
+
+export interface FilmDirectoryItem {
+  id: string;
+  tmdb_id: number | null;
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  backdrop_url?: string | null;
+  budget_tier: BudgetTier;
+  note_count: number;
+}
+
+export interface PersonDirectoryItem {
+  id: string;
+  tmdb_person_id: number | null;
+  name: string;
+  profile_url: string | null;
+  primary_role: CreditRole;
+  film_count: number;
+  note_count: number;
+}
+
+export interface FilmDetail {
+  id: string;
+  tmdb_id: number | null;
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  backdrop_url?: string | null;
+  cover_url?: string | null;
+  budget_tier: BudgetTier;
+  credits: Array<{
+    person_id: string;
+    name: string;
+    role: CreditRole;
+    job_title: string | null;
+    character_name: string | null;
+  }>;
+  notes: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    department: Department;
+    source_name?: string | null;
+    cover_url?: string | null;
+    backdrop_url?: string | null;
+    cover_is_poster?: boolean;
+  }>;
+}
+
+export interface PersonDetail {
+  id: string;
+  tmdb_person_id: number | null;
+  name: string;
+  profile_url: string | null;
+  credits: Array<{
+    film_id: string;
+    film_title: string;
+    film_year: number | null;
+    role: CreditRole;
+    job_title: string | null;
+  }>;
+  notes: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    department: Department;
+  }>;
 }
 
 export interface CurrentUser {

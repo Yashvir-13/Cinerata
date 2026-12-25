@@ -79,6 +79,8 @@ async def upsert_canonical_film(session: AsyncSession, film: FilmInput) -> Film:
             existing.tmdb_id = film.tmdb_id
         if film.poster_url:
             existing.poster_url = film.poster_url
+        if film.backdrop_url:
+            existing.backdrop_url = film.backdrop_url
         if film.film_url:
             existing.film_url = film.film_url
         if film.source_embed_url:
@@ -92,6 +94,7 @@ async def upsert_canonical_film(session: AsyncSession, film: FilmInput) -> Film:
         normalized_title=norm_title,
         year=film.year,
         poster_url=film.poster_url,
+        backdrop_url=film.backdrop_url,
         film_url=film.film_url,
         source_embed_url=film.source_embed_url,
         budget_tier=film.budget_tier.value,
@@ -202,6 +205,7 @@ async def create_scene_note(
     raw_transcript: str,
     source_type: SourceType,
     source_url: str | None,
+    source_name: str | None = None,
     media: Sequence[MediaItem],
     status: NoteStatus = NoteStatus.DRAFT,
     submitted_by_kind: ContributorKind = ContributorKind.COMMUNITY,
@@ -221,6 +225,8 @@ async def create_scene_note(
         failed_attempt=draft.failed_attempt,
         fix=draft.fix,
         lesson=draft.lesson,
+        source_name=source_name or draft.source_name,
+        diagram_key=draft.diagram_key,
         tags=[tag.strip().lower() for tag in draft.tags if tag.strip()],
         quotes_json=[quote.model_dump() for quote in draft.quotes],
         media_json=[item.model_dump() for item in media],
@@ -238,6 +244,34 @@ async def create_scene_note(
     session.add(note)
     await session.flush()
     return note
+
+
+async def replace_search_chunks(
+    session: AsyncSession,
+    *,
+    note_id: str,
+    chunks: Sequence[Mapping[str, Any]],
+) -> None:
+    """Atomically replace a Scene Note's derived search index rows inside the current txn."""
+    await session.execute(
+        delete(NoteSearchIndex).where(NoteSearchIndex.scene_note_id == note_id)
+    )
+
+    # Postgres stores a tokenized `tsvector` for full-text search; SQLite stores plain text.
+    bind = session.get_bind()
+    is_postgres = bind is not None and bind.dialect.name == "postgresql"
+
+    for chunk in chunks:
+        content = str(chunk["content"])
+        index_row = NoteSearchIndex(
+            scene_note_id=note_id,
+            chunk_kind=str(chunk["chunk_kind"]),
+            content=content,
+            start_ms=chunk.get("start_ms"),
+            tsv=func.to_tsvector("english", content) if is_postgres else content,
+            embedding=chunk.get("embedding"),
+        )
+        session.add(index_row)
 
 
 async def publish_scene_note(
@@ -258,33 +292,16 @@ async def publish_scene_note(
     note.failed_attempt = approved_payload.failed_attempt
     note.fix = approved_payload.fix
     note.lesson = approved_payload.lesson
+    if approved_payload.source_name is not None:
+        note.source_name = approved_payload.source_name.strip() or None
+    if approved_payload.diagram_key is not None:
+        note.diagram_key = approved_payload.diagram_key.strip() or None
     note.tags = [tag.strip().lower() for tag in approved_payload.tags if tag.strip()]
     note.quotes_json = [quote.model_dump() for quote in approved_payload.quotes]
     note.status = NoteStatus.PUBLISHED.value
     note.published_at = utc_now()
 
-    # Replace derived search chunks inside the same transaction as the publish update.
-    # That way `scene_notes` and `note_search_index` never drift out of sync.
-    await session.execute(
-        delete(NoteSearchIndex).where(NoteSearchIndex.scene_note_id == note.id)
-    )
-
-    # Postgres stores a tokenized `tsvector` for full-text search; SQLite stores plain text.
-    bind = session.get_bind()
-    is_postgres = bind is not None and bind.dialect.name == "postgresql"
-
-    for chunk in chunks:
-        content = str(chunk["content"])
-        index_row = NoteSearchIndex(
-            scene_note_id=note.id,
-            chunk_kind=str(chunk["chunk_kind"]),
-            content=content,
-            start_ms=chunk.get("start_ms"),
-            tsv=func.to_tsvector("english", content) if is_postgres else content,
-            embedding=chunk.get("embedding"),
-        )
-        session.add(index_row)
-
+    await replace_search_chunks(session, note_id=note.id, chunks=chunks)
     await session.flush()
     return note
 

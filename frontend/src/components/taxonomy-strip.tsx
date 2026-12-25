@@ -12,9 +12,11 @@ interface TaxonomyStripProps {
   activeDepartment: Department | "";
   activeBudget: BudgetTier | "";
   activeTag: string;
+  hasActiveFilters: boolean;
   onSelectDepartment: (dept: Department | "") => void;
   onSelectBudget: (tier: BudgetTier | "") => void;
   onClearTag: () => void;
+  onClearAll: () => void;
 }
 
 const BUDGET_OPTIONS: BudgetTier[] = ["no_budget", "low", "indie", "studio"];
@@ -24,68 +26,71 @@ export function TaxonomyStrip({
   activeDepartment,
   activeBudget,
   activeTag,
+  hasActiveFilters,
   onSelectDepartment,
   onSelectBudget,
   onClearTag,
+  onClearAll,
 }: TaxonomyStripProps) {
   return (
     <div
-      className="flex flex-wrap items-center gap-x-5 gap-y-2.5"
+      className="flex flex-col gap-3"
       role="group"
       aria-label="Filter scene notes"
     >
-      {/* Always show ALL; only show department tabs that actually have >= 1 published note. */}
-      <button
-        type="button"
-        onClick={() => onSelectDepartment("")}
-        aria-pressed={activeDepartment === ""}
-        className={cn(
-          "relative min-h-8 pb-0.5 font-mono text-xs uppercase tracking-[0.08em] transition-colors cursor-pointer",
-          activeDepartment === "" ? "text-accent" : "text-muted hover:text-ink"
-        )}
-      >
-        All
-        {activeDepartment === "" && (
-          <motion.span
-            layoutId="dept-active-rule"
-            className="absolute inset-x-0 bottom-0 h-[1px] bg-accent"
-            transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-          />
-        )}
-      </button>
-
-      {availableDepartments.map((dept) => {
-        const isActive = activeDepartment === dept;
-        return (
-          <button
-            key={dept}
-            type="button"
-            onClick={() => onSelectDepartment(dept)}
-            aria-pressed={isActive}
-            className={cn(
-              "relative min-h-8 pb-0.5 font-mono text-xs uppercase tracking-[0.08em] transition-colors cursor-pointer",
-              isActive ? "text-accent" : "text-muted hover:text-ink"
-            )}
-          >
-            {formatDepartment(dept)}
-            {isActive && (
-              <motion.span
-                layoutId="dept-active-rule"
-                className="absolute inset-x-0 bottom-0 h-[1px] bg-accent"
-                transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-              />
-            )}
-          </button>
-        );
-      })}
-
-      {availableDepartments.length > 0 && (
-        <span className="hidden text-hairline sm:inline select-none" aria-hidden="true">
-          /
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
+          Dept
         </span>
-      )}
+        <button
+          type="button"
+          onClick={() => onSelectDepartment("")}
+          aria-pressed={activeDepartment === ""}
+          className={cn(
+            "relative min-h-8 pb-0.5 font-mono text-xs uppercase tracking-[0.08em] transition-colors cursor-pointer",
+            activeDepartment === "" ? "text-ink" : "text-muted hover:text-ink"
+          )}
+        >
+          All
+          {activeDepartment === "" && (
+            <motion.span
+              layoutId="dept-active-rule"
+              className="absolute inset-x-0 bottom-0 h-[1.5px] bg-accent"
+              transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+            />
+          )}
+        </button>
+
+        {availableDepartments.map((dept) => {
+          const isActive = activeDepartment === dept;
+          return (
+            <button
+              key={dept}
+              type="button"
+              onClick={() => onSelectDepartment(dept)}
+              aria-pressed={isActive}
+              className={cn(
+                "relative min-h-8 pb-0.5 font-mono text-xs uppercase tracking-[0.08em] transition-colors cursor-pointer",
+                isActive ? "text-ink" : "text-muted hover:text-ink"
+              )}
+            >
+              {formatDepartment(dept)}
+              {isActive && (
+                <motion.span
+                  layoutId="dept-active-rule"
+                  className="absolute inset-x-0 bottom-0 h-[1.5px] bg-accent"
+                  transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
+          Budget
+        </span>
         {BUDGET_OPTIONS.map((tier) => {
           const isActive = activeBudget === tier;
           return (
@@ -105,19 +110,29 @@ export function TaxonomyStrip({
             </button>
           );
         })}
-      </div>
 
-      {activeTag && (
-        <button
-          type="button"
-          onClick={onClearTag}
-          className="inline-flex min-h-7 items-center gap-1.5 border border-ink px-2 py-0.5 font-mono text-xs uppercase tracking-[0.06em] text-ink hover:border-accent hover:text-accent cursor-pointer"
-          aria-label={`Remove tag filter ${activeTag}`}
-        >
-          <span>Tag: {activeTag}</span>
-          <span aria-hidden="true">×</span>
-        </button>
-      )}
+        {activeTag && (
+          <button
+            type="button"
+            onClick={onClearTag}
+            className="inline-flex min-h-7 items-center gap-1.5 border border-ink px-2 py-0.5 font-mono text-xs uppercase tracking-[0.06em] text-ink hover:border-accent hover:text-accent cursor-pointer"
+            aria-label={`Remove tag filter ${activeTag}`}
+          >
+            <span>Tag: {activeTag}</span>
+            <span aria-hidden="true">×</span>
+          </button>
+        )}
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="ml-auto font-mono text-xs uppercase tracking-[0.08em] text-muted underline decoration-hairline underline-offset-4 hover:text-accent cursor-pointer"
+          >
+            Clear all
+          </button>
+        )}
+      </div>
     </div>
   );
 }

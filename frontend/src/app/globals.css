@@ -46,19 +46,19 @@
 :root {
   color-scheme: light dark;
 
-  /* Archival Print (Light) */
-  --bg-light: #f7f5f0;
-  --mat-light: #efece6;
-  --surface-bright-light: #faf8f4;
-  --surface-high-light: #e3dfd7;
-  --surface-highest-light: #dcd8cf;
-  --ink-light: #141413;
-  --muted-light: #5e5b55;
-  --hairline-light: rgba(20, 20, 19, 0.14);
-  --outline-strong-light: #78746c;
+  /* Archival Print (Light — warmer archival ivory) */
+  --bg-light: #f2ede3;
+  --mat-light: #e9e2d5;
+  --surface-bright-light: #f7f3eb;
+  --surface-high-light: #e1d8c8;
+  --surface-highest-light: #d7cdbc;
+  --ink-light: #161412;
+  --muted-light: #5a554e;
+  --hairline-light: rgba(22, 20, 18, 0.14);
+  --outline-strong-light: #766f66;
   --accent-light: #c83e2b;
   --on-accent-light: #ffffff;
-  --accent-tint-light: #f6dfdb;
+  --accent-tint-light: #f4dcd6;
   --verified-light: #1b6b3a;
   --verified-bg-light: #e3f2e7;
   --verified-ink-light: #0a2e17;
@@ -68,17 +68,18 @@
   --danger-light: #b3261e;
   --danger-bg-light: #f9dedc;
   --danger-ink-light: #410e0b;
+  --wash-top-light: #faf6ee;
 
-  /* Screening Room (Dark) */
-  --bg-dark: #0d0d0e;
-  --mat-dark: #161618;
-  --surface-bright-dark: #1c1c1f;
-  --surface-high-dark: #232327;
-  --surface-highest-dark: #2b2b30;
-  --ink-dark: #f2efe9;
-  --muted-dark: #9b9890;
-  --hairline-dark: rgba(242, 239, 233, 0.14);
-  --outline-strong-dark: #6e6b65;
+  /* Screening Room (Dark — softer espresso-charcoal) */
+  --bg-dark: #121110;
+  --mat-dark: #1b1917;
+  --surface-bright-dark: #211f1c;
+  --surface-high-dark: #282522;
+  --surface-highest-dark: #312d29;
+  --ink-dark: #f0ebe2;
+  --muted-dark: #9b958c;
+  --hairline-dark: rgba(240, 235, 226, 0.13);
+  --outline-strong-dark: #6f6a63;
   --accent-dark: #e5a93c;
   --on-accent-dark: #14120d;
   --accent-tint-dark: #38290e;
@@ -91,6 +92,7 @@
   --danger-dark: #f2b8b5;
   --danger-bg-dark: #3b1412;
   --danger-ink-dark: #f9dedc;
+  --wash-top-dark: #221e19;
 
   /* Fallback tokens for older browsers without light-dark() */
   --bg: var(--bg-light);
@@ -114,6 +116,7 @@
   --danger: var(--danger-light);
   --danger-bg: var(--danger-bg-light);
   --danger-ink: var(--danger-ink-light);
+  --wash-top: var(--wash-top-light);
 
   /* Modern Web Guidance: map <meta name="color-scheme"> back to CSS color-scheme */
   &:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -147,6 +150,7 @@
     --danger: var(--danger-dark);
     --danger-bg: var(--danger-bg-dark);
     --danger-ink: var(--danger-ink-dark);
+    --wash-top: var(--wash-top-dark);
   }
 }
 
@@ -173,6 +177,7 @@
   --danger: var(--danger-dark);
   --danger-bg: var(--danger-bg-dark);
   --danger-ink: var(--danger-ink-dark);
+  --wash-top: var(--wash-top-dark);
 }
 
 :root.light {
@@ -202,6 +207,7 @@
     --danger: light-dark(var(--danger-light), var(--danger-dark));
     --danger-bg: light-dark(var(--danger-bg-light), var(--danger-bg-dark));
     --danger-ink: light-dark(var(--danger-ink-light), var(--danger-ink-dark));
+    --wash-top: light-dark(var(--wash-top-light), var(--wash-top-dark));
   }
 }
 
@@ -229,6 +235,13 @@ html {
 
 body {
   background-color: var(--bg);
+  /* Subtle warm radial wash behind the masthead/hero area fading into base paper/charcoal */
+  background-image: radial-gradient(
+    ellipse 90% 520px at 50% 0%,
+    color-mix(in srgb, var(--wash-top) 85%, transparent),
+    transparent 72%
+  );
+  background-repeat: no-repeat;
   color: var(--ink);
   font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
   min-block-size: 100dvb;
@@ -240,24 +253,62 @@ body {
   color: var(--on-accent);
 }
 
-/* Subtle static paper/film grain texture overlay (2.5% opacity, never animated) */
+/* Subtle static paper/film grain texture overlay (~3.6% light / 4.5% dark, never animated) */
 .film-grain-overlay {
   position: fixed;
   inset: 0;
   z-index: 40;
   pointer-events: none;
-  opacity: 0.025;
+  opacity: 0.036;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 180px 180px;
 }
 
 :root.dark .film-grain-overlay {
-  opacity: 0.032;
+  opacity: 0.045;
+}
+
+/* Light frosted translucent header surface when scrolled */
+.header-frosted {
+  background-color: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Native scroll-snap spotlight carousel track (overscroll-behavior-x only) */
+.spotlight-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-y manipulation;
+}
+
+.spotlight-track::-webkit-scrollbar {
+  display: none;
+}
+
+.spotlight-track > * {
+  flex: 0 0 100%;
+  scroll-snap-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spotlight-track {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Quiet top/bottom hairline metadata bracket used on note cards */
+.meta-bracket {
+  border-block-start: 1px solid var(--hairline);
+  border-block-end: 1px solid var(--hairline);
 }
 
 /* Keyboard-accessible focus rings across all interactive surfaces */
-:where(a:any-link, button, input, select, textarea, summary, [role="slider"], [tabindex="0"]):focus-visible {
+:where(a:any-link, button, input, select, textarea, summary, [role="slider"], [tabindex="0"]):not([cmdk-input]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

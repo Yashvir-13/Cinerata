@@ -46,9 +46,11 @@ class SceneNote(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     department: Mapped[str] = mapped_column(Text, nullable=False)
     problem: Mapped[str] = mapped_column(Text, nullable=False)
-    failed_attempt: Mapped[str] = mapped_column(Text, nullable=False)
+    failed_attempt: Mapped[str | None] = mapped_column(Text, nullable=True)
     fix: Mapped[str] = mapped_column(Text, nullable=False)
-    lesson: Mapped[str] = mapped_column(Text, nullable=False)
+    lesson: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    diagram_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Tags, quotes, and media stay inside the note row so reads/approvals happen atomically.
     tags: Mapped[list[str]] = mapped_column(StringArrayType, nullable=False, default=list)
     quotes_json: Mapped[list[dict[str, Any]]] = mapped_column(

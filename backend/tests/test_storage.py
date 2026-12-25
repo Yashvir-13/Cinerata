@@ -15,6 +15,7 @@ from app.services.storage import (
     StorageValidationError,
     SupabaseStorageService,
     build_object_key,
+    resolve_note_cover,
     validate_presign_request,
 )
 
@@ -442,3 +443,114 @@ class TestSupabaseStorageService:
         )
         with pytest.raises(StorageValidationError, match="key"):
             service.public_url("../other/file.png")
+
+    async def test_download_object_returns_bytes_and_content_type(self) -> None:
+        seen_request: httpx.Request | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal seen_request
+            seen_request = request
+            return httpx.Response(
+                200,
+                content=b"fake-audio-bytes",
+                headers={"content-type": "audio/webm; codecs=opus"},
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co/",
+                service_key="service-secret",
+                bucket="cinerata-media",
+                http_client=http_client,
+            )
+            data, mime = await service.download_object("voice_note/abc.webm")
+
+        assert seen_request is not None
+        assert seen_request.method == "GET"
+        assert str(seen_request.url) == (
+            "https://proj.supabase.co/storage/v1/object/cinerata-media/voice_note/abc.webm"
+        )
+        assert seen_request.headers["apikey"] == "service-secret"
+        assert seen_request.headers["Authorization"] == "Bearer service-secret"
+        assert data == b"fake-audio-bytes"
+        assert mime == "audio/webm"
+
+    async def test_download_object_omits_bearer_for_sb_secret_key(self) -> None:
+        seen_request: httpx.Request | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal seen_request
+            seen_request = request
+            return httpx.Response(200, content=b"mp3", headers={"content-type": "audio/mpeg"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co",
+                service_key="sb_secret_new_key",
+                bucket="cinerata-media",
+                http_client=http_client,
+            )
+            await service.download_object("voice_note/abc.mp3")
+
+        assert seen_request is not None
+        assert "Authorization" not in seen_request.headers
+
+    async def test_download_object_rejects_traversal_and_oversized_file(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                content=b"x" * (MAX_MEDIA_BYTES + 1),
+                headers={"content-type": "audio/wav"},
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+            service = SupabaseStorageService(
+                supabase_url="https://proj.supabase.co",
+                service_key="service-secret",
+                bucket="cinerata-media",
+                http_client=http_client,
+            )
+            with pytest.raises(StorageValidationError, match="key"):
+                await service.download_object("../secret.wav")
+            with pytest.raises(StorageValidationError, match="50 MB"):
+                await service.download_object("voice_note/too-big.wav")
+
+
+class TestResolveNoteCover:
+    def test_prefers_uploaded_still_over_youtube_backdrop_and_poster(self) -> None:
+        url, is_poster = resolve_note_cover(
+            media_json=[{"kind": "after", "storage_key": "https://cdn.example/after.jpg"}],
+            poster_url="https://image.tmdb.org/t/p/w342/poster.jpg",
+            backdrop_url="https://image.tmdb.org/t/p/w1280/backdrop.jpg",
+            source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        assert url == "https://cdn.example/after.jpg"
+        assert is_poster is False
+
+    def test_prefers_youtube_thumbnail_over_backdrop(self) -> None:
+        url, is_poster = resolve_note_cover(
+            media_json=[],
+            poster_url="https://image.tmdb.org/t/p/w342/poster.jpg",
+            backdrop_url="https://image.tmdb.org/t/p/w1280/backdrop.jpg",
+            source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        assert url == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        assert is_poster is False
+
+    def test_prefers_native_backdrop_over_poster_without_poster_flag(self) -> None:
+        url, is_poster = resolve_note_cover(
+            media_json=[],
+            poster_url="https://image.tmdb.org/t/p/w342/poster.jpg",
+            backdrop_url="https://image.tmdb.org/t/p/w1280/backdrop.jpg",
+        )
+        assert url == "https://image.tmdb.org/t/p/w1280/backdrop.jpg"
+        assert is_poster is False
+
+    def test_falls_back_to_poster_with_is_poster_true(self) -> None:
+        url, is_poster = resolve_note_cover(
+            media_json=[],
+            poster_url="https://image.tmdb.org/t/p/w342/poster.jpg",
+            backdrop_url=None,
+        )
+        assert url == "https://image.tmdb.org/t/p/w342/poster.jpg"
+        assert is_poster is True

@@ -98,17 +98,27 @@ def reciprocal_rank_fusion(
 
 
 def build_index_chunks(note: SceneNote) -> list[dict[str, Any]]:
-    """Build searchable text chunks from a Scene Note's 4 sections and quotes."""
+    """Build searchable text chunks from a Scene Note's populated sections and quotes."""
     chunks: list[dict[str, Any]] = [
         {"chunk_kind": ChunkKind.PROBLEM.value, "content": note.problem, "start_ms": None},
-        {
-            "chunk_kind": ChunkKind.FAILED_ATTEMPT.value,
-            "content": note.failed_attempt,
-            "start_ms": None,
-        },
-        {"chunk_kind": ChunkKind.FIX.value, "content": note.fix, "start_ms": None},
-        {"chunk_kind": ChunkKind.LESSON.value, "content": note.lesson, "start_ms": None},
     ]
+    if note.failed_attempt and note.failed_attempt.strip():
+        chunks.append(
+            {
+                "chunk_kind": ChunkKind.FAILED_ATTEMPT.value,
+                "content": note.failed_attempt,
+                "start_ms": None,
+            }
+        )
+    chunks.append({"chunk_kind": ChunkKind.FIX.value, "content": note.fix, "start_ms": None})
+    if note.lesson and note.lesson.strip():
+        chunks.append(
+            {
+                "chunk_kind": ChunkKind.LESSON.value,
+                "content": note.lesson,
+                "start_ms": None,
+            }
+        )
     for item in note.quotes_json:
         quote_text = str(item.get("quote") or "").strip()
         if not quote_text:
@@ -388,7 +398,9 @@ async def hybrid_search(
     department: Department | None = None,
     budget_tier: BudgetTier | None = None,
     limit: int = 10,
-    min_score: float = 0.35,
+    # Calibrated on live Gemini 768-dim embeddings: unrelated queries score ~0.45-0.54
+    # while relevant filmmaking queries score ~0.69-0.84.
+    min_score: float = 0.62,
     rrf_k: int = 60,
 ) -> SearchResponse:
     """Run hybrid keyword + vector search with RRF, optional reranker, and honest refusal."""
@@ -525,7 +537,12 @@ async def hybrid_search(
     results: list[SearchResultItem] = []
     for c in candidates[:limit]:
         cover_url, cover_is_poster = resolve_note_cover(
-            c.note.media_json, c.film.poster_url, storage
+            c.note.media_json,
+            c.film.poster_url,
+            storage,
+            source_url=c.note.source_url,
+            source_embed_url=c.film.source_embed_url,
+            backdrop_url=c.film.backdrop_url,
         )
         results.append(
             SearchResultItem(

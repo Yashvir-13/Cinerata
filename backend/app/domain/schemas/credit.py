@@ -15,5 +15,6 @@ class CreditInput(BaseModel):
     # Exact credit shown on screen (e.g. "Director of Photography", "Gaffer", "Foley Artist").
     job_title: str | None = None
     tmdb_person_id: int | None = Field(default=None, ge=1)
+    person_id: str | None = None
     character_name: str | None = None
     profile_url: str | None = None

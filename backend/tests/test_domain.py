@@ -122,15 +122,15 @@ class TestSchemas:
                 {"storage_key": "notes/abc/frame.jpg", "kind": "poster", "start_ms": 0}
             )
 
-    @pytest.mark.parametrize("field", ["problem", "failed_attempt", "fix", "lesson"])
+    @pytest.mark.parametrize("field", ["problem", "fix"])
     def test_draft_note_payload_rejects_empty_or_whitespace_sections(self, field: str) -> None:
         data: dict[str, object] = {
             "title": "One-lamp stairwell scene",
             "department": Department.LIGHTING,
             "problem": "Stairwell was too dark for a wide shot.",
-            "failed_attempt": "Bouncing a big LED flat killed the shadows.",
+            "failed_attempt": None,
             "fix": "Put a single practical bulb on the second landing.",
-            "lesson": "Start with one motivated source before adding fill.",
+            "lesson": None,
             "tags": ["one-lamp", "night"],
             "quotes": [
                 {
@@ -144,6 +144,18 @@ class TestSchemas:
         data[field] = "   "
         with pytest.raises(ValidationError):
             DraftNotePayload.model_validate(data)
+
+    def test_draft_note_payload_allows_optional_failed_attempt_and_lesson(self) -> None:
+        payload = DraftNotePayload(
+            title="One-lamp stairwell scene",
+            department=Department.LIGHTING,
+            problem="Stairwell was too dark for a wide shot.",
+            failed_attempt=None,
+            fix="Put a single practical bulb on the second landing.",
+            lesson=None,
+        )
+        assert payload.failed_attempt is None
+        assert payload.lesson is None
 
     def test_submission_and_response_contracts_instantiate(self) -> None:
         film = FilmInput(title="Harbor Line", year=2024, budget_tier=BudgetTier.LOW)

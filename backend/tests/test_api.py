@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.api.auth import SupabaseJwtVerifier
 from app.api.deps import AppServices, get_services
 from app.db.models import Base, Profile
-from app.db.repositories import upsert_canonical_film, upsert_canonical_person
+from app.db.repositories import (
+    create_scene_note,
+    publish_scene_note,
+    upsert_canonical_film,
+    upsert_canonical_person,
+    upsert_film_credits,
+)
 from app.db.session import get_db_session
 from app.domain.enums import (
     BudgetTier,
@@ -390,6 +396,210 @@ class TestSubmissionApproveBrowseSearchFlow:
         assert resp.headers["x-frame-options"] == "DENY"
         assert "referrer-policy" in {k.lower() for k in resp.headers}
 
+    async def test_cache_control_headers_and_editorial_guard(
+        self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
+    ) -> None:
+        client, factory = api_env
+        async with factory() as session:
+            session.add(Profile(user_id="reader-test", role=UserRole.READER.value))
+            await session.commit()
+
+        depts = await client.get("/api/departments")
+        assert depts.headers["cache-control"] == "public, max-age=120, stale-while-revalidate=600"
+
+        notes = await client.get("/api/notes")
+        assert notes.headers["cache-control"] == "public, max-age=60, stale-while-revalidate=300"
+
+        search = await client.get("/api/search", params={"q": "echo"})
+        assert search.headers["cache-control"] == "public, max-age=30, stale-while-revalidate=120"
+
+        me = await client.get("/api/me", headers=_auth_headers("reader-test"))
+        assert me.headers["cache-control"] == "private, no-store"
+
+        # Readers cannot tag submissions as official editorial content.
+        denied = await client.post(
+            "/api/submissions",
+            json={
+                "film": {"title": "Denied Film", "year": 2024, "budget_tier": "low"},
+                "source_type": "text",
+                "source_text": "Transcript text.",
+                "submitted_by_kind": ContributorKind.EDITORIAL.value,
+            },
+            headers=_auth_headers("reader-test"),
+        )
+        assert denied.status_code == 403
+
+    async def test_phase2_drafts_queue_patch_unpublish_delete_and_ids(
+        self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
+    ) -> None:
+        client, factory = api_env
+        async with factory() as session:
+            session.add(Profile(user_id="reader-owner", role=UserRole.READER.value))
+            await session.commit()
+
+        # Reader creates a draft
+        submit = await client.post(
+            "/api/submissions",
+            json={
+                "film": {"title": "Night Pier", "year": 2025, "budget_tier": "low"},
+                "credits": [{"name": "Sam Patel", "role": "cinematographer"}],
+                "source_type": "text",
+                "source_text": "We taped moving blankets just outside the frame line.",
+                "submitted_by_kind": ContributorKind.COMMUNITY.value,
+            },
+            headers=_auth_headers("reader-owner"),
+        )
+        assert submit.status_code == 201
+        note_id = submit.json()["id"]
+        film_id = submit.json()["film_id"]
+
+        # Reader sees own draft in /api/notes/mine with private no-store header
+        mine = await client.get("/api/notes/mine", headers=_auth_headers("reader-owner"))
+        assert mine.status_code == 200
+        assert mine.headers["cache-control"] == "private, no-store"
+        assert [row["id"] for row in mine.json()] == [note_id]
+
+        # Reader cannot access curator queue
+        queue_denied = await client.get("/api/queue", headers=_auth_headers("reader-owner"))
+        assert queue_denied.status_code == 403
+
+        # Curator sees pending draft in /api/queue
+        queue = await client.get("/api/queue", headers=_auth_headers("curator-test"))
+        assert queue.status_code == 200
+        assert queue.headers["cache-control"] == "private, no-store"
+        assert [row["id"] for row in queue.json()] == [note_id]
+
+        # Owner updates draft via PATCH
+        patch_payload = {
+            "title": "Updated Pier Lighting",
+            "department": "lighting",
+            "problem": "Pier was dark.",
+            "failed_attempt": "Small LED flickered.",
+            "fix": "Bounced warm tungsten off muslin.",
+            "lesson": "Test batteries on location.",
+            "tags": ["night"],
+            "quotes": [],
+        }
+        patched = await client.patch(
+            f"/api/notes/id/{note_id}",
+            json=patch_payload,
+            headers=_auth_headers("reader-owner"),
+        )
+        assert patched.status_code == 200
+
+        # Curator approves & publishes; detail includes film_id and credit.person_id
+        approved = await client.post(
+            f"/api/notes/id/{note_id}/approve",
+            json=patch_payload,
+            headers=_auth_headers("curator-test"),
+        )
+        assert approved.status_code == 200
+        detail = approved.json()
+        assert detail["film_id"] == film_id
+        assert detail["credits"][0]["person_id"] is not None
+
+        # Reader cannot edit or delete published note
+        assert (
+            await client.patch(
+                f"/api/notes/id/{note_id}",
+                json=patch_payload,
+                headers=_auth_headers("reader-owner"),
+            )
+        ).status_code == 403
+        assert (
+            await client.delete(
+                f"/api/notes/id/{note_id}",
+                headers=_auth_headers("reader-owner"),
+            )
+        ).status_code == 403
+
+        # Curator unpublishes note (drops from public GET /api/notes)
+        unpub = await client.post(
+            f"/api/notes/id/{note_id}/unpublish",
+            headers=_auth_headers("curator-test"),
+        )
+        assert unpub.status_code == 200
+        assert unpub.json()["status"] == NoteStatus.IN_REVIEW.value
+        assert (await client.get(f"/api/notes/{detail['slug']}")).status_code == 404
+
+        # Curator deletes note cleanly
+        deleted = await client.delete(
+            f"/api/notes/id/{note_id}",
+            headers=_auth_headers("curator-test"),
+        )
+        assert deleted.status_code == 204
+        assert (await client.get("/api/queue", headers=_auth_headers("curator-test"))).json() == []
+
+    async def test_quote_first_optional_sections_lead_quote_and_film_cover_fallback(
+        self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
+    ) -> None:
+        client, factory = api_env
+        async with factory() as session:
+            from app.db.repositories import create_scene_note, publish_scene_note
+
+            film = await upsert_canonical_film(
+                session,
+                FilmInput(
+                    title="Test Mainstream",
+                    year=2021,
+                    budget_tier=BudgetTier.STUDIO,
+                    source_embed_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                ),
+            )
+            draft = DraftNotePayload(
+                title="Keeping the sky hazy without blue",
+                department=Department.LIGHTING,
+                problem="Clear desert skies kept turning bright blue.",
+                failed_attempt=None,
+                fix="Built a sky-desaturating LUT before the shoot.",
+                lesson=None,
+                source_name="American Cinematographer",
+                diagram_key="dune_light_wells",
+                quotes=[
+                    QuoteItem(
+                        quote="We built a LUT that stripped the blue.",
+                        start_ms=0,
+                        verified=True,
+                        speaker="Greig Fraser",
+                        speaker_role="Cinematographer",
+                        source_name="American Cinematographer",
+                    )
+                ],
+            )
+            note = await create_scene_note(
+                session,
+                film_id=film.id,
+                draft=draft,
+                raw_transcript="We built a LUT that stripped the blue.",
+                source_type=SourceType.URL,
+                source_url="https://theasc.com/article/dune-fear-is-the-mind-killer/",
+                media=[],
+            )
+            await publish_scene_note(
+                session, note_id=note.id, approved_payload=draft, chunks=[]
+            )
+            await session.commit()
+            film_id = film.id
+            slug = note.slug
+
+        listed = await client.get("/api/notes")
+        assert listed.status_code == 200
+        item = listed.json()[0]
+        assert item["source_name"] == "American Cinematographer"
+        assert item["lead_quote"]["speaker"] == "Greig Fraser"
+        assert item["cover_url"] == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        assert item["cover_is_poster"] is False
+
+        detail = await client.get(f"/api/notes/{slug}")
+        assert detail.status_code == 200
+        assert detail.json()["failed_attempt"] is None
+        assert detail.json()["lesson"] is None
+        assert detail.json()["diagram_key"] == "dune_light_wells"
+
+        film_resp = await client.get(f"/api/films/{film_id}")
+        assert film_resp.status_code == 200
+        assert film_resp.json()["cover_url"] == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+
     async def test_notes_tag_sort_offset_and_departments(
         self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
     ) -> None:
@@ -502,3 +712,134 @@ class TestSeedScript:
 
         assert first_count == 1
         assert second_count == 0
+
+
+class TestDirectoryAndRetryDraftRoutes:
+    async def test_films_people_directories_and_prev_next_navigation(
+        self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
+    ) -> None:
+        client, factory = api_env
+        async with factory() as session:
+            film = await upsert_canonical_film(
+                session,
+                FilmInput(
+                    title="Dune: Part One",
+                    year=2021,
+                    poster_url="https://image.tmdb.org/t/p/w342/dune.jpg",
+                    backdrop_url="https://image.tmdb.org/t/p/w1280/dune-bg.jpg",
+                    budget_tier=BudgetTier.STUDIO,
+                ),
+            )
+            await upsert_film_credits(
+                session,
+                film.id,
+                [
+                    CreditInput(
+                        name="Greig Fraser",
+                        role=CreditRole.CINEMATOGRAPHER,
+                        job_title="Cinematographer",
+                    )
+                ],
+            )
+            first_draft = DraftNotePayload(
+                title="First Dune Note",
+                department=Department.LIGHTING,
+                problem="No direct windows.",
+                fix="Indirect light wells.",
+                tags=["lighting"],
+            )
+            second_draft = DraftNotePayload(
+                title="Second Dune Note",
+                department=Department.COLOR,
+                problem="Bright blue sky.",
+                fix="Pre-set LUT.",
+                tags=["color"],
+            )
+            first_note = await create_scene_note(
+                session,
+                film_id=film.id,
+                draft=first_draft,
+                raw_transcript="Indirect light wells.",
+                source_type=SourceType.TEXT,
+                source_url=None,
+                media=[],
+            )
+            second_note = await create_scene_note(
+                session,
+                film_id=film.id,
+                draft=second_draft,
+                raw_transcript="Pre-set LUT.",
+                source_type=SourceType.TEXT,
+                source_url=None,
+                media=[],
+            )
+            await publish_scene_note(
+                session, note_id=first_note.id, approved_payload=first_draft, chunks=[]
+            )
+            await publish_scene_note(
+                session, note_id=second_note.id, approved_payload=second_draft, chunks=[]
+            )
+            await session.commit()
+
+        films_resp = await client.get("/api/films")
+        assert films_resp.status_code == 200
+        assert "public, max-age=120" in films_resp.headers["cache-control"]
+        films = films_resp.json()
+        assert len(films) == 1
+        assert films[0]["title"] == "Dune: Part One"
+        assert films[0]["backdrop_url"] == "https://image.tmdb.org/t/p/w1280/dune-bg.jpg"
+        assert films[0]["note_count"] == 2
+
+        people_resp = await client.get("/api/people")
+        assert people_resp.status_code == 200
+        people = people_resp.json()
+        assert len(people) == 1
+        assert people[0]["name"] == "Greig Fraser"
+        assert people[0]["primary_role"] == "cinematographer"
+        assert people[0]["film_count"] == 1
+        assert people[0]["note_count"] == 2
+
+        detail_resp = await client.get(f"/api/notes/{first_note.slug}")
+        assert detail_resp.status_code == 200
+        detail = detail_resp.json()
+        assert detail["backdrop_url"] == "https://image.tmdb.org/t/p/w1280/dune-bg.jpg"
+        assert detail["updated_at"] is not None
+        assert detail["prev_note"] is not None or detail["next_note"] is not None
+
+        film_resp = await client.get(f"/api/films/{film.id}")
+        assert film_resp.status_code == 200
+        assert film_resp.json()["backdrop_url"] == "https://image.tmdb.org/t/p/w1280/dune-bg.jpg"
+        assert film_resp.json()["notes"][0]["backdrop_url"] == (
+            "https://image.tmdb.org/t/p/w1280/dune-bg.jpg"
+        )
+
+    async def test_retry_draft_requires_owner_or_curator_and_updates_draft(
+        self, api_env: tuple[AsyncClient, async_sessionmaker[AsyncSession]]
+    ) -> None:
+        client, _ = api_env
+        sub_resp = await client.post(
+            "/api/submissions",
+            headers=_auth_headers("reader-owner"),
+            json={
+                "film": {"title": "Retry Film", "year": 2024, "budget_tier": "indie"},
+                "source_type": "text",
+                "source_text": "We bounced sunlight through narrow ceiling wells.",
+            },
+        )
+        assert sub_resp.status_code == 201
+        note_id = sub_resp.json()["id"]
+
+        # Unrelated reader cannot retry someone else's draft.
+        forbidden = await client.post(
+            f"/api/notes/id/{note_id}/retry-draft",
+            headers=_auth_headers("reader-other"),
+        )
+        assert forbidden.status_code == 403
+
+        retried = await client.post(
+            f"/api/notes/id/{note_id}/retry-draft",
+            headers=_auth_headers("reader-owner"),
+        )
+        assert retried.status_code == 200
+        assert retried.json()["id"] == note_id
+        assert "quotes" in retried.json()

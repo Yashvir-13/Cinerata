@@ -7,18 +7,26 @@ import { isSafeHttpUrl, msToMmss, parseVideoEmbed } from "@/lib/format";
 
 interface VideoEmbedProps {
   sourceUrl?: string | null;
+  sourceName?: string | null;
   filmTitle: string;
+  backdropUrl?: string | null;
   posterUrl?: string | null;
   posterAlt?: string;
+  readingTime?: string;
+  updatedLabel?: string;
   seekMs: number | null;
   seekCounter: number;
 }
 
 export function VideoEmbed({
   sourceUrl,
+  sourceName,
   filmTitle,
+  backdropUrl,
   posterUrl,
   posterAlt,
+  readingTime,
+  updatedLabel,
   seekMs,
   seekCounter,
 }: VideoEmbedProps) {
@@ -73,18 +81,47 @@ export function VideoEmbed({
   }, [activated, embed, seekMs, seekCounter]);
 
   if (!embed || !iframeSrc) {
+    const hasWideImage = Boolean(backdropUrl);
+    const cardImage = backdropUrl || posterUrl || null;
+    const metaParts = [sourceName || "Source Interview", readingTime, updatedLabel ? `Updated ${updatedLabel}` : null].filter(Boolean);
+
     return (
-      <div className="border border-hairline bg-mat p-3 sm:p-4">
-        <div className="flex flex-col justify-between gap-4 border border-hairline bg-surface-bright p-6 sm:flex-row sm:items-center">
-          <div>
-            <p className="mb-1 font-mono text-xs uppercase tracking-[0.08em] text-muted">
-              Original Source
+      <div className="border border-hairline bg-mat p-2.5 sm:p-3">
+        {cardImage && (
+          <div className="mb-3 aspect-[16/9] w-full overflow-hidden border border-hairline bg-surface-high">
+            {hasWideImage ? (
+              // Native 16:9 backdrop displayed unaltered and full-bleed.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={cardImage}
+                alt={posterAlt || `${filmTitle} backdrop`}
+                fetchPriority="high"
+                className="block h-full w-full object-cover"
+              />
+            ) : (
+              // Portrait 2:3 TMDB poster stays completely uncropped on a plain mat.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={cardImage}
+                alt={posterAlt || `${filmTitle} poster`}
+                fetchPriority="high"
+                className="mx-auto block h-full w-auto max-w-full object-contain py-2"
+              />
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-col justify-between gap-4 border border-hairline bg-surface-bright px-5 py-4 sm:flex-row sm:items-center">
+          <div className="min-w-0">
+            <p className="mb-1 font-mono text-[11px] uppercase tracking-[0.08em] text-muted tabular-nums">
+              {metaParts.join(" · ")}
             </p>
-            <p className="font-display text-xl text-ink">{filmTitle}</p>
-            <p className="mt-1 text-sm text-muted">
-              {sourceUrl
-                ? "This source cannot be embedded directly inside the page."
-                : "This note was submitted from a transcript or voice recording."}
+            <p className="font-display text-lg text-ink">
+              {sourceName
+                ? `Source interview from ${sourceName}`
+                : sourceUrl
+                  ? filmTitle
+                  : "Submitted from a transcript or voice recording"}
             </p>
           </div>
           {isSafeHttpUrl(sourceUrl) && (
@@ -94,7 +131,7 @@ export function VideoEmbed({
               rel="noopener noreferrer"
               className="inline-flex min-h-10 shrink-0 items-center gap-2 border border-ink px-4 py-2 font-mono text-xs uppercase tracking-[0.08em] text-ink transition-colors hover:bg-ink hover:text-bg"
             >
-              <span>Open source</span>
+              <span>Read original interview</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           )}
@@ -129,11 +166,11 @@ export function VideoEmbed({
 
             <span className="pointer-events-none absolute inset-0 bg-black/25 transition-colors group-hover:bg-black/15" />
 
-            <span className="absolute bottom-3 left-3 bg-[#141413]/90 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] text-[#f7f5f0] tabular-nums">
+            <span className="absolute bottom-3 left-3 bg-[#161412]/90 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] text-[#f2ede3] tabular-nums">
               {embed.provider.toUpperCase()} · {filmTitle}
             </span>
 
-            <span className="absolute top-1/2 left-1/2 flex h-14 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-1.5 border border-[#141413] bg-[#f7f5f0]/95 font-mono text-xs uppercase tracking-[0.08em] text-[#141413] transition-colors group-hover:border-accent group-hover:bg-accent group-hover:text-on-accent">
+            <span className="absolute top-1/2 left-1/2 flex h-14 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-1.5 border border-[#161412] bg-[#f2ede3]/95 font-mono text-xs uppercase tracking-[0.08em] text-[#161412] transition-colors group-hover:border-accent group-hover:bg-accent group-hover:text-on-accent">
               <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               <span>Play</span>
             </span>
@@ -156,17 +193,9 @@ export function VideoEmbed({
             ? `LAST JUMP: ${msToMmss(seekMs)}`
             : `SOURCE: ${embed.provider.toUpperCase()}`}
         </span>
-        {isSafeHttpUrl(sourceUrl) && (
-          <a
-            href={sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-ink underline decoration-hairline underline-offset-4 hover:decoration-accent"
-          >
-            <span>Open original</span>
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
-        )}
+        <span className="text-[11px] uppercase tracking-[0.06em]">
+          {filmTitle}
+        </span>
       </div>
     </div>
   );

@@ -44,13 +44,17 @@ def _build_prompt(raw_transcript: str, flagged_quotes: list[str] | None) -> str:
     instructions = (
         "Turn the filmmaker transcript below into one JSON object for a Cinerata Scene Note.\n"
         "Rules:\n"
-        "- Use plain, direct filmmaking language. No AI hype or buzzwords.\n"
+        "- Use plain, direct filmmaking language. No AI hype, no filler advice, no buzzwords.\n"
         "- Stay strictly grounded in the transcript. Never invent quotes or opinions.\n"
+        "- Keep `problem` and `fix` to 1-2 plain factual sentences anchored to the quotes.\n"
+        "- Set `failed_attempt` and `lesson` to null unless the speaker explicitly mentions them.\n"
         "- Every quote in `quotes` must be copied verbatim from the transcript.\n"
+        "- Include `speaker` and `speaker_role` on each quote when named in the transcript.\n"
         "- Set `verified` to false on every quote (our server checks quotes separately).\n"
         f"- `department` must be one of: {_ALLOWED_DEPARTMENTS}.\n"
         "- Output JSON only with keys: title, department, problem, failed_attempt, fix, "
-        "lesson, tags, quotes (list of {quote, start_ms, end_ms, verified}).\n"
+        "lesson, source_name, tags, quotes (list of {quote, start_ms, end_ms, verified, "
+        "speaker, speaker_role}).\n"
     )
     if flagged_quotes:
         flagged_block = "\n".join(f"- {q}" for q in flagged_quotes)
@@ -177,18 +181,25 @@ class GeminiNoteDrafter:
                 "Gemini did not return a valid draft. Your transcript is saved as a draft."
             ) from exc
 
+        usage_meta = payload.get("usageMetadata") if isinstance(payload, dict) else None
         if self._trace_callback is not None:
             # Telemetry must be best-effort: never break a successful draft if tracing fails.
+            trace_event: dict[str, Any] = {
+                "provider": "gemini",
+                "model": self._model,
+                "latency_ms": latency_ms,
+                "is_retry": bool(flagged_quotes),
+                "quote_count": len(draft.quotes),
+            }
+            if isinstance(usage_meta, dict):
+                if isinstance(usage_meta.get("promptTokenCount"), int):
+                    trace_event["prompt_tokens"] = usage_meta["promptTokenCount"]
+                if isinstance(usage_meta.get("candidatesTokenCount"), int):
+                    trace_event["completion_tokens"] = usage_meta["candidatesTokenCount"]
+                if isinstance(usage_meta.get("totalTokenCount"), int):
+                    trace_event["total_tokens"] = usage_meta["totalTokenCount"]
             try:
-                self._trace_callback(
-                    {
-                        "provider": "gemini",
-                        "model": self._model,
-                        "latency_ms": latency_ms,
-                        "is_retry": bool(flagged_quotes),
-                        "quote_count": len(draft.quotes),
-                    }
-                )
+                self._trace_callback(trace_event)
             except Exception:
                 logger.warning("Trace callback failed for Gemini draft.", exc_info=True)
 

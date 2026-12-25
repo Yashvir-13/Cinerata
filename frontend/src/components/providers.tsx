@@ -1,11 +1,26 @@
 "use client";
 
 import * as React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
 import Lenis from "lenis";
 
 import { AuthProvider } from "./auth-provider";
+
+function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        // Keep public reads warm for 60s so Back navigation renders instantly with no repeat GET.
+        staleTime: 60_000,
+        gcTime: 10 * 60_000,
+        refetchOnWindowFocus: false,
+        retry: 1,
+      },
+    },
+  });
+}
 
 function SmoothScrollGuard() {
   React.useEffect(() => {
@@ -45,20 +60,24 @@ function SmoothScrollGuard() {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  const [queryClient] = React.useState(makeQueryClient);
+
   return (
-    <ThemeProvider
-      attribute="class"
-      defaultTheme="system"
-      enableSystem
-      storageKey="color-scheme"
-      disableTransitionOnChange
-    >
-      <MotionConfig reducedMotion="user">
-        <AuthProvider>
-          <SmoothScrollGuard />
-          {children}
-        </AuthProvider>
-      </MotionConfig>
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider
+        attribute="class"
+        defaultTheme="system"
+        enableSystem
+        storageKey="color-scheme"
+        disableTransitionOnChange
+      >
+        <MotionConfig reducedMotion="user">
+          <AuthProvider>
+            <SmoothScrollGuard />
+            {children}
+          </AuthProvider>
+        </MotionConfig>
+      </ThemeProvider>
+    </QueryClientProvider>
   );
 }

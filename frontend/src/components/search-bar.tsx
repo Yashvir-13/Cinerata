@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { X } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 interface SearchBarProps {
   value: string;
@@ -31,26 +31,26 @@ export function SearchBar({
         }}
         className="flex flex-col border border-ink bg-surface-bright dark:border-hairline dark:bg-mat sm:flex-row sm:items-stretch"
       >
-        <label
-          htmlFor={inputId}
-          className="flex items-center px-4 pt-2.5 pb-0 font-mono text-xs uppercase tracking-[0.08em] text-muted sm:py-0 sm:pr-3 select-none"
-        >
-          Search
+        <label htmlFor={inputId} className="sr-only">
+          Search scene notes
         </label>
 
-        <input
-          id={inputId}
-          name="q"
-          type="search"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          enterKeyHint="search"
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder='Search a problem, e.g. "dialogue echoes in an empty room"'
-          className="min-h-12 flex-1 bg-transparent px-4 py-2.5 font-sans text-[0.9375rem] text-ink placeholder:text-muted focus:outline-none sm:px-2"
-        />
+        <div className="flex flex-1 items-center gap-2.5 px-4">
+          <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+          <input
+            id={inputId}
+            name="q"
+            type="search"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            enterKeyHint="search"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="Search a problem, e.g. echoing dialogue"
+            className="min-h-12 w-full bg-transparent py-2.5 font-sans text-[0.9375rem] text-ink placeholder:text-muted focus:outline-none"
+          />
+        </div>
 
         <div className="flex border-t border-hairline sm:border-t-0">
           {value.trim().length > 0 && (

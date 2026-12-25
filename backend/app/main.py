@@ -1,13 +1,22 @@
 """FastAPI application factory, CORS setup, lifespan HTTP pool, and error handler."""
 
+import asyncio
 import logging
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
+from typing import Any
+
+# psycopg async requires SelectorEventLoop on Windows (uvicorn defaults to ProactorEventLoop).
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import MemorySaver
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,11 +28,73 @@ from app.db.session import get_db_session
 logger = logging.getLogger(__name__)
 
 
+def _to_psycopg_dsn(database_url: str) -> str:
+    """Convert SQLAlchemy asyncpg DSN into a plain psycopg PostgreSQL URL."""
+    if database_url.startswith("postgresql+asyncpg://"):
+        return "postgresql://" + database_url.removeprefix("postgresql+asyncpg://")
+    return database_url
+
+
+async def _init_postgres_checkpointer(
+    database_url: str,
+    stack: AsyncExitStack,
+) -> BaseCheckpointSaver[Any]:
+    """Create a Postgres-backed LangGraph checkpointer with safe fallback to MemorySaver."""
+    if not database_url.startswith(("postgresql://", "postgresql+asyncpg://")):
+        return MemorySaver()
+
+    if sys.platform == "win32" and isinstance(
+        asyncio.get_running_loop(), asyncio.ProactorEventLoop
+    ):
+        logger.warning(
+            "ProactorEventLoop detected on Windows; psycopg async requires SelectorEventLoop. "
+            "Falling back to in-memory checkpointer."
+        )
+        return MemorySaver()
+
+    dsn = _to_psycopg_dsn(database_url)
+    try:
+        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+        from psycopg import AsyncConnection
+        from psycopg.rows import dict_row
+        from psycopg_pool import AsyncConnectionPool
+
+        # prepare_threshold=0 keeps psycopg compatible with PgBouncer/Supabase poolers;
+        # row_factory=dict_row is required by AsyncPostgresSaver.
+        pool: AsyncConnectionPool[AsyncConnection[dict[str, Any]]] = AsyncConnectionPool(
+            conninfo=dsn,
+            max_size=4,
+            open=False,
+            kwargs={
+                "autocommit": True,
+                "prepare_threshold": 0,
+                "row_factory": dict_row,
+            },
+        )
+        await pool.open(wait=True, timeout=10.0)
+        stack.push_async_callback(pool.close)
+        saver = AsyncPostgresSaver(pool)
+        await saver.setup()
+        return saver
+    except Exception:
+        logger.warning(
+            "AsyncPostgresSaver setup failed; falling back to in-memory checkpointer.",
+            exc_info=True,
+        )
+        return MemorySaver()
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    async with httpx.AsyncClient() as http_client:
-        app.state.services = build_default_services(settings, http_client)
+    async with AsyncExitStack() as stack:
+        http_client = await stack.enter_async_context(httpx.AsyncClient())
+        checkpointer = await _init_postgres_checkpointer(settings.database_url, stack)
+        app.state.services = build_default_services(
+            settings,
+            http_client,
+            checkpointer=checkpointer,
+        )
         yield
 
 
@@ -40,6 +111,15 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    _PRIVATE_PREFIXES = (
+        "/api/me",
+        "/api/queue",
+        "/api/submissions",
+        "/api/uploads",
+        "/api/notes/mine",
+        "/api/notes/id/",
+    )
+
     @app.middleware("http")
     async def _security_headers(
         request: Request,
@@ -49,6 +129,9 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        # Never let shared caches store auth-scoped responses.
+        if request.url.path.startswith(_PRIVATE_PREFIXES):
+            response.headers.setdefault("Cache-Control", "private, no-store")
         return response
 
     @app.exception_handler(Exception)

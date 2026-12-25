@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Check } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, Copy, Link2 } from "lucide-react";
 
 import { BeforeAfterSlider } from "./before-after-slider";
 import { NoteDetailSkeleton } from "./skeletons";
@@ -11,21 +12,49 @@ import { VideoEmbed } from "./video-embed";
 import { Button } from "./ui/button";
 import { api, ApiError } from "@/lib/api";
 import {
+  estimateReadingTime,
   formatDepartment,
-  formatIndexNumber,
+  formatMonthYear,
   msToMmss,
   resolveMediaUrl,
   safeViewTransitionName,
 } from "@/lib/format";
-import type { NoteDetail, NoteSummary, QuoteItem } from "@/lib/types";
+import { queryKeys } from "@/lib/query-keys";
+import type { NoteDetail, QuoteItem } from "@/lib/types";
 
 function QuoteBlock({
   item,
+  fallbackSourceName,
   onJump,
 }: {
   item: QuoteItem;
+  fallbackSourceName?: string | null;
   onJump: (ms: number) => void;
 }) {
+  const [quoteCopied, setQuoteCopied] = React.useState(false);
+  const sourceLabel = item.source_name || fallbackSourceName || null;
+  const attribution = [
+    item.speaker && item.speaker_role
+      ? `${item.speaker}, ${item.speaker_role}`
+      : item.speaker,
+    sourceLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const handleCopyQuote = async () => {
+    const parts = [`"${item.quote}"`];
+    if (attribution) parts.push(`— ${attribution}`);
+    if (typeof window !== "undefined") parts.push(window.location.href);
+    try {
+      await navigator.clipboard.writeText(parts.join("\n"));
+      setQuoteCopied(true);
+      window.setTimeout(() => setQuoteCopied(false), 1800);
+    } catch {
+      // Ignore clipboard denials in restricted browser contexts.
+    }
+  };
+
   return (
     <blockquote
       className={
@@ -34,10 +63,11 @@ function QuoteBlock({
           : "border-l-2 border-check py-1 pl-5"
       }
     >
-      <p className="mb-2.5 font-display text-[1.25rem] italic leading-[1.5] text-ink">
+      <p className="mb-2.5 font-display text-[1.25rem] italic leading-[1.55] text-ink">
         &ldquo;{item.quote}&rdquo;
       </p>
-      <footer className="flex flex-wrap items-center gap-3 font-mono text-xs uppercase tracking-[0.06em] text-muted tabular-nums">
+      <footer className="flex flex-wrap items-center gap-x-3 gap-y-1.5 font-mono text-xs uppercase tracking-[0.06em] text-muted tabular-nums">
+        {attribution && <span className="text-ink">{attribution}</span>}
         {item.start_ms > 0 && (
           <button
             type="button"
@@ -50,7 +80,7 @@ function QuoteBlock({
         {item.verified ? (
           <span className="inline-flex items-center gap-1 bg-verified-bg px-1.5 py-0.5 text-[11px] text-verified-ink">
             <Check className="h-3 w-3" aria-hidden="true" />
-            Verified in source
+            Verified quote
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 bg-check-bg px-1.5 py-0.5 text-[11px] text-check-ink">
@@ -58,60 +88,78 @@ function QuoteBlock({
             Needs check
           </span>
         )}
+        <button
+          type="button"
+          onClick={() => void handleCopyQuote()}
+          aria-label="Copy quote with attribution"
+          className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted transition-colors hover:text-ink cursor-pointer"
+        >
+          {quoteCopied ? (
+            <>
+              <Check className="h-3 w-3 text-verified-ink" aria-hidden="true" />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="h-3 w-3" aria-hidden="true" />
+              <span>Copy quote</span>
+            </>
+          )}
+        </button>
       </footer>
     </blockquote>
   );
 }
 
-export function NoteBreakdownClient({ slug }: { slug: string }) {
-  const [note, setNote] = React.useState<NoteDetail | null>(null);
-  const [related, setRelated] = React.useState<NoteSummary[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [notFound, setNotFound] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
+export function NoteBreakdownClient({
+  slug,
+  initialNote,
+}: {
+  slug: string;
+  initialNote?: NoteDetail | null;
+}) {
   const [seekMs, setSeekMs] = React.useState<number | null>(null);
   const [seekCounter, setSeekCounter] = React.useState(0);
+  const [copied, setCopied] = React.useState(false);
 
-  React.useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setNotFound(false);
-    setError(null);
+  const noteQuery = useQuery({
+    queryKey: queryKeys.noteDetail(slug),
+    queryFn: ({ signal }) => api.getNoteBySlug(slug, signal),
+    initialData: initialNote ?? undefined,
+    retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 1,
+  });
 
-    api
-      .getNoteBySlug(slug, controller.signal)
-      .then((detail) => {
-        if (controller.signal.aborted) return;
-        setNote(detail);
-        return api
-          .listNotes({ department: detail.department, limit: 6 }, controller.signal)
-          .then((list) => {
-            if (controller.signal.aborted) return;
-            setRelated(list.filter((item) => item.slug !== detail.slug).slice(0, 3));
-          })
-          .catch(() => {
-            // Related notes are helpful context, not required to render the breakdown.
-          });
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.status === 404) {
-          setNotFound(true);
-        } else {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Could not load this scene note right now."
-          );
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+  const note = noteQuery.data ?? null;
+  const loading = noteQuery.isPending;
+  const notFound = noteQuery.error instanceof ApiError && noteQuery.error.status === 404;
+  const error =
+    noteQuery.error && !notFound
+      ? noteQuery.error instanceof Error
+        ? noteQuery.error.message
+        : "Could not load this scene note right now."
+      : null;
 
-    return () => controller.abort();
-  }, [slug]);
+  const relatedQuery = useQuery({
+    queryKey: queryKeys.notes({ department: note?.department, limit: 6 }),
+    queryFn: ({ signal }) =>
+      api.listNotes({ department: note!.department, limit: 6 }, signal),
+    enabled: Boolean(note?.department),
+  });
+
+  const related = React.useMemo(() => {
+    if (!note || !relatedQuery.data) return [];
+    return relatedQuery.data.filter((item) => item.slug !== note.slug).slice(0, 3);
+  }, [note, relatedQuery.data]);
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Silently ignore clipboard failures in restricted browsers.
+    }
+  };
 
   const handleJump = (ms: number) => {
     setSeekMs(ms);
@@ -124,14 +172,42 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
   );
 
   // Memoized so StickyTechRail keeps one IntersectionObserver instance across seeks.
+  const hasFailed = Boolean(note?.failed_attempt?.trim());
+  const hasLesson = Boolean(note?.lesson?.trim());
   const chapters = React.useMemo(
     () => [
-      { id: "sec-problem", label: "01 / PROBLEM", startMs: sortedQuotes[0]?.start_ms || null },
-      { id: "sec-failed", label: "02 / WHAT FAILED", startMs: sortedQuotes[1]?.start_ms || null },
-      { id: "sec-fixed", label: "03 / HOW WE FIXED IT", startMs: sortedQuotes[2]?.start_ms || null },
-      { id: "sec-lesson", label: "04 / LESSON", startMs: sortedQuotes[3]?.start_ms || null },
+      {
+        id: "sec-problem",
+        label: "Problem",
+        startMs: sortedQuotes[0]?.start_ms > 0 ? sortedQuotes[0].start_ms : null,
+      },
+      ...(hasFailed
+        ? [
+            {
+              id: "sec-failed",
+              label: "What Failed",
+              startMs: sortedQuotes[1]?.start_ms > 0 ? sortedQuotes[1].start_ms : null,
+            },
+          ]
+        : []),
+      {
+        id: "sec-fixed",
+        label: "How We Fixed It",
+        startMs: sortedQuotes[hasFailed ? 2 : 1]?.start_ms > 0
+          ? sortedQuotes[hasFailed ? 2 : 1].start_ms
+          : null,
+      },
+      ...(hasLesson
+        ? [
+            {
+              id: "sec-lesson",
+              label: "Lesson",
+              startMs: sortedQuotes[3]?.start_ms > 0 ? sortedQuotes[3].start_ms : null,
+            },
+          ]
+        : []),
     ],
-    [sortedQuotes]
+    [sortedQuotes, hasFailed, hasLesson]
   );
 
   if (loading) {
@@ -183,9 +259,18 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
     note.media.find((item) => item.kind === "bts") ||
     beforeMedia ||
     null;
-  const posterUrl = coverMedia
+  const backdropUrl = coverMedia
     ? resolveMediaUrl(coverMedia.storage_key, coverMedia.preview_url)
-    : note.poster_url ?? null;
+    : note.backdrop_url ?? null;
+  const posterUrl = note.poster_url ?? null;
+  const readingTime = estimateReadingTime([
+    note.problem,
+    note.failed_attempt,
+    note.fix,
+    note.lesson,
+    ...note.quotes.map((q) => q.quote),
+  ]);
+  const updatedLabel = formatMonthYear(note.updated_at || note.published_at || note.created_at);
   const galleryMedia = note.media.filter((item) => item.kind === "bts" || item.kind === "clip");
   const hasVideoTimestamps = sortedQuotes.some((q) => q.start_ms > 0);
   const embedUrl = note.source_embed_url || note.source_url;
@@ -209,16 +294,44 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
             {formatDepartment(note.department)}
           </Link>
           <span aria-hidden="true">/</span>
-          <span>{filmLine}</span>
+          {note.film_id ? (
+            <Link
+              href={`/films/${encodeURIComponent(note.film_id)}`}
+              className="hover:text-ink underline decoration-hairline underline-offset-4 hover:decoration-accent"
+            >
+              {filmLine}
+            </Link>
+          ) : (
+            <span>{filmLine}</span>
+          )}
         </div>
 
-        <h1
-          tabIndex={-1}
-          style={{ viewTransitionName: titleVt }}
-          className="mb-4 max-w-[28ch] font-display text-[clamp(2rem,4vw,3.35rem)] font-medium leading-[1.06] tracking-[-0.03em] text-ink text-balance outline-none w-fit"
-        >
-          {note.title}
-        </h1>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <h1
+            tabIndex={-1}
+            style={{ viewTransitionName: titleVt }}
+            className="max-w-[28ch] font-display text-[clamp(2rem,4vw,3.35rem)] font-medium leading-[1.06] tracking-[-0.03em] text-ink text-balance outline-none w-fit"
+          >
+            {note.title}
+          </h1>
+          <button
+            type="button"
+            onClick={() => void handleCopyLink()}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 border border-hairline bg-mat px-3 py-1.5 font-mono text-xs uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-verified-ink" aria-hidden="true" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                <span>Copy link</span>
+              </>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Asymmetric 2-column reading layout */}
@@ -226,9 +339,13 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
         <div className="col-span-12 lg:col-span-8">
           <VideoEmbed
             sourceUrl={embedUrl}
+            sourceName={note.source_name}
             filmTitle={note.film_title}
+            backdropUrl={backdropUrl}
             posterUrl={posterUrl}
             posterAlt={coverMedia?.caption || `${note.film_title} still`}
+            readingTime={readingTime}
+            updatedLabel={updatedLabel}
             seekMs={seekMs}
             seekCounter={seekCounter}
           />
@@ -261,12 +378,12 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
             </div>
           )}
 
-          {/* 4-part structured breakdown (65ch reading measure) */}
+          {/* Quote-first breakdown (65ch reading measure; hides empty optional sections) */}
           <div className="max-w-[65ch] divide-y divide-hairline">
             <section id="sec-problem" className="scroll-mt-24 py-10">
               <div className="mb-4 flex items-center justify-between gap-4">
                 <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-accent">
-                  01 / Problem
+                  Problem
                 </h2>
                 {sortedQuotes[0]?.start_ms > 0 && (
                   <button
@@ -278,86 +395,104 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
                   </button>
                 )}
               </div>
-              <p className="text-[1.0625rem] leading-[1.7] text-ink">{note.problem}</p>
               {sortedQuotes[0] && (
-                <div className="mt-6">
-                  <QuoteBlock item={sortedQuotes[0]} onJump={handleJump} />
+                <div className="mb-5">
+                  <QuoteBlock
+                    item={sortedQuotes[0]}
+                    fallbackSourceName={note.source_name}
+                    onJump={handleJump}
+                  />
                 </div>
               )}
+              <p className="text-[1.0625rem] leading-[1.7] text-ink">{note.problem}</p>
             </section>
 
-            <section id="sec-failed" className="scroll-mt-24 py-10">
-              <div className="mb-4 flex items-center justify-between gap-4">
-                <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
-                  02 / What Failed
-                </h2>
-                {sortedQuotes[1] && (
-                  <button
-                    type="button"
-                    onClick={() => handleJump(sortedQuotes[1].start_ms)}
-                    className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
-                  >
-                    [{msToMmss(sortedQuotes[1].start_ms)}]
-                  </button>
-                )}
-              </div>
-              <p className="text-[1.0625rem] leading-[1.7] text-ink">
-                {note.failed_attempt}
-              </p>
-              {sortedQuotes[1] && (
-                <div className="mt-6">
-                  <QuoteBlock item={sortedQuotes[1]} onJump={handleJump} />
+            {hasFailed && (
+              <section id="sec-failed" className="scroll-mt-24 py-10">
+                <div className="mb-4 flex items-center justify-between gap-4">
+                  <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
+                    What Failed
+                  </h2>
+                  {sortedQuotes[1]?.start_ms > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleJump(sortedQuotes[1].start_ms)}
+                      className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
+                    >
+                      [{msToMmss(sortedQuotes[1].start_ms)}]
+                    </button>
+                  )}
                 </div>
-              )}
-            </section>
+                {sortedQuotes[1] && (
+                  <div className="mb-5">
+                    <QuoteBlock
+                      item={sortedQuotes[1]}
+                      fallbackSourceName={note.source_name}
+                      onJump={handleJump}
+                    />
+                  </div>
+                )}
+                <p className="text-[1.0625rem] leading-[1.7] text-ink">
+                  {note.failed_attempt}
+                </p>
+              </section>
+            )}
 
             <section id="sec-fixed" className="scroll-mt-24 py-10">
               <div className="mb-4 flex items-center justify-between gap-4">
                 <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
-                  03 / How We Fixed It
+                  How We Fixed It
                 </h2>
-                {sortedQuotes[2] && (
+                {sortedQuotes[hasFailed ? 2 : 1]?.start_ms > 0 && (
                   <button
                     type="button"
-                    onClick={() => handleJump(sortedQuotes[2].start_ms)}
+                    onClick={() => handleJump(sortedQuotes[hasFailed ? 2 : 1].start_ms)}
                     className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
                   >
-                    [{msToMmss(sortedQuotes[2].start_ms)}]
+                    [{msToMmss(sortedQuotes[hasFailed ? 2 : 1].start_ms)}]
                   </button>
                 )}
               </div>
-              <p className="text-[1.0625rem] leading-[1.7] text-ink">{note.fix}</p>
-              {sortedQuotes[2] && (
-                <div className="mt-6">
-                  <QuoteBlock item={sortedQuotes[2]} onJump={handleJump} />
+              {sortedQuotes[hasFailed ? 2 : 1] && (
+                <div className="mb-5">
+                  <QuoteBlock
+                    item={sortedQuotes[hasFailed ? 2 : 1]}
+                    fallbackSourceName={note.source_name}
+                    onJump={handleJump}
+                  />
                 </div>
               )}
+              <p className="text-[1.0625rem] leading-[1.7] text-ink">{note.fix}</p>
             </section>
 
-            <section id="sec-lesson" className="scroll-mt-24 py-10">
-              <div className="mb-4 flex items-center justify-between gap-4">
-                <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
-                  04 / Lesson
-                </h2>
-                {sortedQuotes[3] && (
-                  <button
-                    type="button"
-                    onClick={() => handleJump(sortedQuotes[3].start_ms)}
-                    className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
-                  >
-                    [{msToMmss(sortedQuotes[3].start_ms)}]
-                  </button>
-                )}
-              </div>
-              <p className="text-[1.0625rem] leading-[1.7] text-ink">{note.lesson}</p>
-              {sortedQuotes.slice(3).length > 0 && (
-                <div className="mt-6 space-y-5">
-                  {sortedQuotes.slice(3).map((q, idx) => (
-                    <QuoteBlock key={`${q.start_ms}-${idx}`} item={q} onJump={handleJump} />
-                  ))}
+            {hasLesson && (
+              <section id="sec-lesson" className="scroll-mt-24 py-10">
+                <div className="mb-4 flex items-center justify-between gap-4">
+                  <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
+                    Lesson
+                  </h2>
+                  {sortedQuotes[3]?.start_ms > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleJump(sortedQuotes[3].start_ms)}
+                      className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
+                    >
+                      [{msToMmss(sortedQuotes[3].start_ms)}]
+                    </button>
+                  )}
                 </div>
-              )}
-            </section>
+                {sortedQuotes[3] && (
+                  <div className="mb-5">
+                    <QuoteBlock
+                      item={sortedQuotes[3]}
+                      fallbackSourceName={note.source_name}
+                      onJump={handleJump}
+                    />
+                  </div>
+                )}
+                <p className="text-[1.0625rem] leading-[1.7] text-ink">{note.lesson}</p>
+              </section>
+            )}
           </div>
 
           {/* Interactive Before / After Split-Frame Slider */}
@@ -456,18 +591,13 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
                 Related Scene Notes
               </h2>
               <ul className="divide-y divide-hairline border-t border-b border-hairline">
-                {related.map((item, idx) => (
+                {related.map((item) => (
                   <li key={item.id}>
                     <Link
                       href={`/notes/${encodeURIComponent(item.slug)}`}
                       className="flex flex-col justify-between gap-2 px-2 py-4 transition-colors hover:bg-mat sm:flex-row sm:items-baseline"
                     >
-                      <div className="flex items-baseline gap-3">
-                        <span className="font-mono text-xs text-accent tabular-nums">
-                          {formatIndexNumber(idx)}
-                        </span>
-                        <span className="font-display text-xl text-ink">{item.title}</span>
-                      </div>
+                      <span className="font-display text-xl text-ink">{item.title}</span>
                       <span className="font-mono text-xs uppercase tracking-[0.05em] text-muted shrink-0">
                         {item.film_title}
                         {item.film_year ? ` (${item.film_year})` : ""}
@@ -482,9 +612,50 @@ export function NoteBreakdownClient({ slug }: { slug: string }) {
 
         {/* Sticky technical sheet rail */}
         <div className="col-span-12 lg:col-span-4">
-          <StickyTechRail note={note} chapters={chapters} />
+          <StickyTechRail note={note} chapters={chapters} readingTime={readingTime} updatedLabel={updatedLabel} />
         </div>
       </div>
+
+      {/* Previous / Next Scene Note hairline footer navigation */}
+      {(note.prev_note || note.next_note) && (
+        <nav
+          aria-label="Adjacent scene notes"
+          className="mt-16 grid grid-cols-1 border-t border-b border-hairline sm:grid-cols-2"
+        >
+          <div className="py-6 sm:border-r sm:border-hairline sm:pr-6">
+            {note.prev_note && (
+              <Link
+                href={`/notes/${encodeURIComponent(note.prev_note.slug)}`}
+                className="group block"
+              >
+                <span className="mb-1.5 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-muted group-hover:text-ink">
+                  <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+                  Previous note
+                </span>
+                <p className="font-display text-lg text-ink group-hover:underline group-hover:decoration-accent group-hover:underline-offset-4">
+                  {note.prev_note.title}
+                </p>
+              </Link>
+            )}
+          </div>
+          <div className="border-t border-hairline py-6 sm:border-t-0 sm:pl-6 sm:text-right">
+            {note.next_note && (
+              <Link
+                href={`/notes/${encodeURIComponent(note.next_note.slug)}`}
+                className="group block"
+              >
+                <span className="mb-1.5 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-muted group-hover:text-ink sm:justify-end">
+                  Next note
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </span>
+                <p className="font-display text-lg text-ink group-hover:underline group-hover:decoration-accent group-hover:underline-offset-4">
+                  {note.next_note.title}
+                </p>
+              </Link>
+            )}
+          </div>
+        </nav>
+      )}
     </article>
   );
 }

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertCircle, Plus, Trash2, Upload } from "lucide-react";
 
 import { useAuth } from "./auth-provider";
@@ -44,6 +45,7 @@ const CREDIT_ROLES: CreditRole[] = [
 ];
 
 export function SubmitStudioClient() {
+  const router = useRouter();
   const { user, loading: authLoading } = useAuth();
   const authToken = user?.accessToken ?? null;
 
@@ -212,25 +214,9 @@ export function SubmitStudioClient() {
 
       setDraftId(response.id);
       setMismatchedQuotes(response.mismatched_quotes ?? []);
-
-      if (response.error_message) {
-        setDraftSavedMessage(
-          `Saved as a draft for review: ${response.error_message}`
-        );
-      }
-
-      const fullDraft = await api.getNoteDraft(response.id, authToken);
-      setDraft({
-        title: fullDraft.title,
-        department: fullDraft.department,
-        problem: fullDraft.problem,
-        failed_attempt: fullDraft.failed_attempt,
-        fix: fullDraft.fix,
-        lesson: fullDraft.lesson,
-        tags: fullDraft.tags,
-        quotes: fullDraft.quotes,
-      });
-      setMismatchedQuotes(fullDraft.mismatched_quotes ?? []);
+      // Redirect to the persistent draft URL so refreshing never loses work.
+      router.push(`/drafts/${encodeURIComponent(response.id)}`);
+      return;
     } catch (err) {
       setFormError(
         err instanceof Error
@@ -250,12 +236,10 @@ export function SubmitStudioClient() {
     if (
       !draft.title.trim() ||
       !draft.problem.trim() ||
-      !draft.failed_attempt.trim() ||
-      !draft.fix.trim() ||
-      !draft.lesson.trim()
+      !draft.fix.trim()
     ) {
       setPublishError(
-        "Title, Problem, What Failed, How We Fixed It, and Lesson must all be filled in before publishing."
+        "Title, Problem, and How We Fixed It must be filled in before publishing."
       );
       return;
     }
@@ -284,89 +268,46 @@ export function SubmitStudioClient() {
     );
   }
 
-  // Exact Stitch SubmitAuthGate view for signed-out visitors.
+  // Simple single centered card for signed-out visitors.
   if (!user) {
     return (
-      <div className="mx-auto max-w-[1120px] px-5 py-12 sm:px-8 sm:py-16 lg:px-12">
-        <header className="mb-10 border-b border-hairline pb-8">
-          <div className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
-            Production Call Sheet · /Submit
-          </div>
+      <div className="mx-auto max-w-[460px] px-5 py-16 sm:px-6 sm:py-24">
+        <section className="border border-hairline bg-mat p-7 sm:p-8">
           <h1
             tabIndex={-1}
-            className="font-display text-[clamp(2.1rem,4vw,3.1rem)] font-medium leading-[1.08] tracking-[-0.03em] text-ink outline-none"
+            className="mb-3 font-display text-3xl font-medium tracking-[-0.025em] text-ink outline-none"
           >
-            Submit a Scene Note
+            Sign in to submit a Scene Note
           </h1>
-        </header>
+          <p className="mb-7 text-[0.9375rem] leading-relaxed text-muted">
+            Share a real interview link, voice note, or transcript with frames or short clips.
+          </p>
 
-        <div className="grid grid-cols-12 items-start gap-10 lg:gap-12">
-          <section className="col-span-12 border border-hairline bg-mat p-7 sm:p-8 lg:col-span-6">
-            <div className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-accent">
-              Sign in required to submit
-            </div>
-            <h2 className="mb-4 font-display text-3xl font-medium text-ink">
-              Sign in to submit a Scene Note
-            </h2>
-            <p className="mb-8 text-[0.9375rem] leading-relaxed text-muted">
-              Browsing and the Guide are open to everyone. Sign in to upload stills, draft a Scene Note, or review submissions before they are published.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-4">
-              <Link
-                href="/login?next=/submit"
-                className="bg-accent px-7 py-3.5 font-mono text-xs uppercase tracking-[0.08em] text-on-accent transition-opacity hover:opacity-90"
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/login?mode=create&next=/submit"
-                className="border border-ink bg-surface-bright px-7 py-3.5 font-mono text-xs uppercase tracking-[0.08em] text-ink transition-colors hover:bg-ink hover:text-bg"
-              >
-                Create account
-              </Link>
-            </div>
-
-            <p className="mt-8 border-t border-hairline pt-6 text-sm leading-relaxed text-muted">
-              Every submitted note is checked by a curator to verify speaker quotes and timestamps against the original film or interview.
-            </p>
-          </section>
-
-          <aside className="col-span-12 lg:col-span-6 lg:border-l lg:border-hairline lg:pl-10">
-            <div className="flex items-center justify-between border-b border-hairline pb-4 font-mono text-xs uppercase tracking-[0.08em] text-muted">
-              <span>4-Part Scene Note Structure</span>
-              <span>Draft Format</span>
-            </div>
-
-            <ol className="divide-y divide-hairline border-b border-hairline">
-              {[
-                ["01 / Problem", "TIMESTAMPED", "The concrete constraint on set—room echo, one practical lamp, cramped blocking, or missing coverage."],
-                ["02 / What Failed", "HONEST RECORD", "What the crew tried first that did not hold up in rehearsal, on the monitor, or in the edit room."],
-                ["03 / How We Fixed It", "STILLS & CLIPS", "The practical adjustment made on the day, paired with Before/After frames, lighting notes, or short clips."],
-                ["04 / Lesson", "SOURCE QUOTE", "One plain takeaway for the next crew, tied to a verified quote from the director, DP, editor, or sound mixer."],
-              ].map(([title, meta, body]) => (
-                <li key={title} className="py-5">
-                  <div className="mb-1.5 flex items-center justify-between gap-3 font-mono text-xs uppercase tracking-[0.08em]">
-                    <span className="text-ink">{title}</span>
-                    <span className="text-muted tabular-nums">{meta}</span>
-                  </div>
-                  <p className="text-sm leading-relaxed text-muted">{body}</p>
-                </li>
-              ))}
-            </ol>
-          </aside>
-        </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/login?next=/submit"
+              className="bg-accent px-6 py-3 font-mono text-xs uppercase tracking-[0.08em] text-on-accent transition-opacity hover:opacity-90"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/login?mode=create&next=/submit"
+              className="border border-ink bg-surface-bright px-6 py-3 font-mono text-xs uppercase tracking-[0.08em] text-ink transition-colors hover:bg-ink hover:text-bg"
+            >
+              Create account
+            </Link>
+          </div>
+        </section>
       </div>
     );
   }
+
+  const isCurator = user.role === "curator" || user.role === "admin";
 
   return (
     <div className="mx-auto max-w-[1280px] px-5 pt-10 pb-20 sm:px-8 lg:px-12">
       <header className="flex flex-col justify-between gap-6 border-b border-hairline pb-8 lg:flex-row lg:items-end">
         <div>
-          <div className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
-            Production Call Sheet · Intake &amp; Review
-          </div>
           <h1
             tabIndex={-1}
             className="font-display text-[clamp(2.1rem,4vw,3.1rem)] font-medium leading-[1.08] tracking-[-0.03em] text-ink outline-none"
@@ -375,30 +316,24 @@ export function SubmitStudioClient() {
           </h1>
         </div>
         <p className="max-w-[44ch] text-[0.9375rem] leading-[1.55] text-muted">
-          Add an interview link, voice note, or transcript, attach frames or short clips, and verify each quote before publishing.
+          Add an interview link, voice note, or transcript, attach frames or short clips, and check each quote before publishing.
         </p>
       </header>
 
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border border-hairline bg-mat px-4 py-2.5 font-mono text-xs text-muted">
-        <span>
-          Signed in as <strong className="font-medium text-ink">{user.email}</strong> · Role:{" "}
-          <span className="uppercase text-accent">{user.role}</span>
-        </span>
-        {user.role === "reader" && (
-          <span className="text-[11px]">
-            Drafts are saved for curator review before publishing.
-          </span>
-        )}
-      </div>
+      {!isCurator && (
+        <p className="mt-6 border border-hairline bg-mat px-4 py-2.5 text-sm text-muted">
+          Your draft goes to curator review before publishing.
+        </p>
+      )}
 
-      {/* Split Call-Sheet Studio */}
+      {/* Split studio */}
       <div className="grid grid-cols-12 items-start gap-8 pt-10 lg:gap-10">
         <div className="col-span-12 space-y-8 lg:col-span-6">
           <form id="submit-studio-form" onSubmit={handleCreateDraft} className="space-y-8">
             <section className="border border-hairline bg-mat p-5 sm:p-6">
               <div className="mb-5 flex items-center justify-between border-b border-hairline pb-4">
                 <span className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
-                  01 / Source &amp; Production Details
+                  Source &amp; Production Details
                 </span>
                 <span className="font-mono text-xs uppercase tracking-[0.06em] text-muted">
                   Required
@@ -618,7 +553,7 @@ export function SubmitStudioClient() {
                     >
                       <option value="community">Community</option>
                       <option value="filmmaker">Filmmaker / Crew</option>
-                      <option value="editorial">Editorial</option>
+                      {isCurator && <option value="editorial">Editorial</option>}
                     </select>
                   </div>
                 </div>

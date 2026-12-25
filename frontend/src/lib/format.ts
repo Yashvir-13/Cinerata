@@ -96,10 +96,6 @@ export function formatContributorKind(kind: ContributorKind | string): string {
   return CONTRIBUTOR_LABELS[kind as ContributorKind] ?? kind;
 }
 
-export function formatIndexNumber(index: number): string {
-  return `[${String(index + 1).padStart(2, "0")}]`;
-}
-
 export function formatMonthYear(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -176,6 +172,26 @@ export function parseVideoEmbed(
     return null;
   }
   return null;
+}
+
+/** Estimate reading time in minutes from note text sections (at 210 wpm). */
+export function estimateReadingTime(parts: Array<string | null | undefined>): string {
+  const words = parts
+    .filter((p): p is string => Boolean(p && p.trim()))
+    .join(" ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const minutes = Math.max(1, Math.round(words / 210));
+  return `${minutes} min read`;
+}
+
+/** Return 1-2 uppercase initials for a person monogram tile. */
+export function formatInitials(name: string): string {
+  const tokens = name.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return "?";
+  if (tokens.length === 1) return tokens[0].slice(0, 2).toUpperCase();
+  return `${tokens[0][0]}${tokens[tokens.length - 1][0]}`.toUpperCase();
 }
 
 /** Return a safe internal slug-based view-transition name (CSS identifier-safe). */

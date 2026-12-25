@@ -17,16 +17,25 @@ from app.domain.schemas.quote import QuoteItem
 
 
 class DraftNotePayload(BaseModel):
-    """Structured 4-part Scene Note draft produced before human approval."""
+    """Structured Scene Note draft grounded in real filmmaker quotes."""
 
     title: NonEmptyText
     department: Department
     problem: NonEmptyText
-    failed_attempt: NonEmptyText
+    # Optional so contributors never pad sections the source interview didn't mention.
+    failed_attempt: str | None = None
     fix: NonEmptyText
-    lesson: NonEmptyText
+    lesson: str | None = None
+    source_name: str | None = None
+    diagram_key: str | None = None
     tags: list[str] = Field(default_factory=list)
     quotes: list[QuoteItem] = Field(default_factory=list)
+
+
+class UpdateNoteRequest(DraftNotePayload):
+    """Payload to save edits to a draft or update a published Scene Note."""
+
+    media: list[MediaItem] | None = None
 
 
 class SubmissionRequest(BaseModel):
@@ -36,6 +45,7 @@ class SubmissionRequest(BaseModel):
     credits: list[CreditInput] = Field(default_factory=list)
     source_type: SourceType
     source_url: str | None = None
+    source_name: str | None = None
     source_text: str | None = None
     audio_storage_key: str | None = None
     media: list[MediaItem] = Field(default_factory=list)
@@ -58,6 +68,14 @@ class SubmissionRequest(BaseModel):
         return self
 
 
+class NoteNavSummary(BaseModel):
+    """Lightweight link summary for Previous / Next Scene Note navigation."""
+
+    slug: str
+    title: str
+    film_title: str
+
+
 class NoteDetailOut(BaseModel):
     """Full Scene Note payload returned to the reader and review views."""
 
@@ -68,24 +86,31 @@ class NoteDetailOut(BaseModel):
     title: str
     department: Department
     problem: str
-    failed_attempt: str
+    failed_attempt: str | None = None
     fix: str
-    lesson: str
+    lesson: str | None = None
     tags: list[str]
     quotes: list[QuoteItem]
     media: list[MediaItem]
     source_type: SourceType
     source_url: str | None = None
+    source_name: str | None = None
+    diagram_key: str | None = None
     status: NoteStatus
     submitted_by_kind: ContributorKind = ContributorKind.COMMUNITY
     submitted_by_name: str | None = None
     # True only when a curator confirms a filmmaker identity claim or publishes an editorial.
     contributor_verified: bool = False
+    film_id: str = ""
     film_title: str
     film_year: int | None = None
     budget_tier: BudgetTier
     source_embed_url: str | None = None
     poster_url: str | None = None
+    backdrop_url: str | None = None
     credits: list[CreditInput]
     published_at: datetime | None = None
     created_at: datetime | None = None
+    updated_at: datetime | None = None
+    prev_note: NoteNavSummary | None = None
+    next_note: NoteNavSummary | None = None
