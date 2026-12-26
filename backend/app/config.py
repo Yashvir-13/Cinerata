@@ -24,9 +24,11 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = "cinerata-media"
 
     tmdb_api_key: str = ""
+    supadata_api_key: str = ""
     deepgram_api_key: str = ""
     groq_api_key: str = ""
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     reranker_provider: str = ""
     cohere_api_key: str = ""
@@ -34,7 +36,11 @@ class Settings(BaseSettings):
 
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
-    langfuse_host: str = "https://cloud.langfuse.com"
+    langfuse_host: str = "https://us.cloud.langfuse.com"
+    langfuse_capture_content: bool = True
+
+    frontend_url: str = "http://localhost:3000"
+    revalidate_secret: str = ""
 
     @property
     def cors_origins_list(self) -> list[str]:

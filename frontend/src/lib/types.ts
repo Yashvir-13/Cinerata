@@ -42,6 +42,16 @@ export type SourceType = "url" | "audio" | "text";
 
 export type NoteStatus = "draft" | "in_review" | "published";
 
+export type IntakeStatus = "queued" | "running" | "ready" | "failed";
+
+export type IntakeStage =
+  | "queued"
+  | "ingesting"
+  | "drafting"
+  | "verifying"
+  | "done"
+  | "failed";
+
 export type UserRole = "reader" | "curator" | "admin";
 
 export interface QuoteItem {
@@ -141,6 +151,8 @@ export interface NoteDetail {
   source_url: string | null;
   source_name?: string | null;
   diagram_key?: string | null;
+  draft_mode?: "transcript" | "video_url" | null;
+  caption_fallback_reason?: string | null;
   status: NoteStatus;
   submitted_by_kind: ContributorKind;
   submitted_by_name: string | null;
@@ -181,6 +193,7 @@ export interface SearchResultItem {
   backdrop_url?: string | null;
   accent_light?: string | null;
   accent_dark?: string | null;
+  source_name?: string | null;
   has_video?: boolean;
   has_comparison?: boolean;
   cover_is_poster?: boolean;
@@ -245,6 +258,9 @@ export interface SubmissionResponse {
   slug: string;
   film_id: string;
   status: NoteStatus;
+  intake_status?: IntakeStatus;
+  intake_stage?: IntakeStage;
+  draft_mode?: "transcript" | "video_url" | null;
   submitted_by_kind: ContributorKind;
   contributor_verified: boolean;
   error_message: string | null;
@@ -275,6 +291,15 @@ export interface DraftNoteResponse extends DraftNotePayload {
   source_url?: string | null;
   mismatched_quotes: string[];
   raw_transcript: string;
+  intake_status?: IntakeStatus;
+  intake_stage?: IntakeStage;
+  intake_error?: string | null;
+  intake_attempts?: number;
+  intake_started_at?: string | null;
+  intake_finished_at?: string | null;
+  intake_updated_at?: string | null;
+  draft_mode?: "transcript" | "video_url" | null;
+  caption_fallback_reason?: string | null;
   status: NoteStatus;
   submitted_by_kind: ContributorKind;
   submitted_by_name: string | null;
@@ -292,6 +317,9 @@ export interface NoteQueueItem {
   title: string;
   department: Department;
   status: NoteStatus;
+  intake_status?: IntakeStatus;
+  intake_stage?: IntakeStage;
+  intake_error?: string | null;
   film_id: string;
   film_title: string;
   film_year: number | null;
@@ -382,4 +410,78 @@ export interface CurrentUser {
   email: string | null;
   role: UserRole;
   verified_person_id: string | null;
+}
+
+export type CorrectionIssueType = "quote" | "timestamp" | "credit" | "factual" | "link";
+export type CorrectionStatus = "open" | "accepted" | "dismissed";
+
+export interface PublicCorrectionItem {
+  id: string;
+  issue_type: CorrectionIssueType;
+  curator_note: string;
+  resolved_at: string;
+}
+
+export interface CuratorCorrectionItem {
+  id: string;
+  scene_note_id: string;
+  note_slug: string;
+  note_title: string;
+  film_title: string;
+  issue_type: CorrectionIssueType;
+  quote_text: string | null;
+  timestamp_ms: number | null;
+  details: string;
+  source_url: string | null;
+  status: CorrectionStatus;
+  curator_note: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface NoteEngagement {
+  saved: boolean;
+  studied: boolean;
+}
+
+export interface AccountSummary {
+  role: UserRole;
+  verified_person_id: string | null;
+  note_counts: {
+    draft: number;
+    in_review: number;
+    published: number;
+  };
+  saved_notes: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    department: Department;
+    film_title: string;
+    film_year: number | null;
+    saved_at: string;
+  }>;
+  studied_count: number;
+  study_progress: Array<{
+    department: Department;
+    studied: number;
+    total: number;
+  }>;
+  analytics_scope: "all" | "mine";
+  analytics_totals: {
+    views: number;
+    saves: number;
+    source_clicks: number;
+    reads_completed: number;
+  };
+  note_stats: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    film_title: string;
+    views: number;
+    saves: number;
+    source_clicks: number;
+    reads_completed: number;
+  }>;
 }

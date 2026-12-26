@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { NoteBreakdownClient } from "@/components/note-breakdown-client";
+import { resolveMediaUrl } from "@/lib/format";
 import { fetchServerNoteBySlug } from "@/lib/server-api";
 
 export async function generateMetadata({
@@ -14,11 +15,14 @@ export async function generateMetadata({
     return { title: "Scene Note" };
   }
   const description = note.problem.slice(0, 160);
-  const cover =
-    note.media.find((item) => item.kind === "after")?.preview_url ||
-    note.media.find((item) => item.kind === "bts")?.preview_url ||
-    note.poster_url ||
-    undefined;
+  const coverItem =
+    note.media.find((item) => item.kind === "after") ||
+    note.media.find((item) => item.kind === "bts") ||
+    note.media.find((item) => item.kind === "before");
+  const rawCover = coverItem
+    ? resolveMediaUrl(coverItem.storage_key, coverItem.preview_url)
+    : note.backdrop_url || note.poster_url || undefined;
+  const cover = rawCover && /^https?:\/\//i.test(rawCover) ? rawCover : undefined;
 
   return {
     title: `${note.title} — ${note.film_title}`,

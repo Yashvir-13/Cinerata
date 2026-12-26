@@ -18,6 +18,7 @@ export function PersonDetailClient({
   id: string;
   initialPerson?: PersonDetail | null;
 }) {
+  const [avatarBroken, setAvatarBroken] = React.useState(false);
   const personQuery = useQuery({
     queryKey: queryKeys.person(id),
     queryFn: ({ signal }) => api.getPerson(id, signal),
@@ -34,7 +35,8 @@ export function PersonDetailClient({
     );
   }
 
-  if (personQuery.error || !personQuery.data) {
+  const isNotFound = personQuery.error instanceof ApiError && personQuery.error.status === 404;
+  if (isNotFound || (!personQuery.error && !personQuery.data)) {
     return (
       <div className="mx-auto max-w-[1280px] px-5 py-24 text-center sm:px-8 lg:px-12">
         <p className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
@@ -44,11 +46,29 @@ export function PersonDetailClient({
           Person not found.
         </h1>
         <Button asChild variant="outline">
-          <Link href="/">
+          <Link href="/people">
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Back to Browse
+            Back to Crew
           </Link>
         </Button>
+      </div>
+    );
+  }
+
+  if (personQuery.error || !personQuery.data) {
+    return (
+      <div className="mx-auto max-w-[1280px] px-5 py-24 text-center sm:px-8 lg:px-12">
+        <h1 className="mb-4 font-display text-3xl font-medium text-ink">
+          Could not load this person right now.
+        </h1>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button type="button" variant="accent" onClick={() => void personQuery.refetch()}>
+            Try again
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/people">Back to Crew</Link>
+          </Button>
+        </div>
       </div>
     );
   }
@@ -63,16 +83,21 @@ export function PersonDetailClient({
             Browse
           </Link>
           <span aria-hidden="true">/</span>
-          <span>Crew</span>
+          <Link href="/people" className="hover:text-ink">
+            Crew
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="text-ink">{person.name}</span>
         </div>
 
         <div className="flex items-center gap-5">
-          {person.profile_url ? (
+          {person.profile_url && !avatarBroken ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={person.profile_url}
               alt={person.name}
-              className="h-20 w-20 shrink-0 border border-hairline object-cover object-top"
+              onError={() => setAvatarBroken(true)}
+              className="h-20 w-20 shrink-0 object-cover object-top"
             />
           ) : (
             <div
@@ -96,8 +121,8 @@ export function PersonDetailClient({
         </div>
       </header>
 
-      <div className="grid grid-cols-12 items-start gap-10 pt-10 lg:gap-12">
-        <section className="col-span-12 lg:col-span-7">
+      <div className="grid grid-cols-1 items-start gap-10 pt-10 lg:grid-cols-12 lg:gap-12">
+        <section className="min-w-0 lg:col-span-7">
           <h2 className="mb-5 font-mono text-xs uppercase tracking-[0.08em] text-muted">
             Related Scene Notes ({person.notes.length})
           </h2>
@@ -127,7 +152,7 @@ export function PersonDetailClient({
           )}
         </section>
 
-        <aside className="col-span-12 lg:col-span-5">
+        <aside className="min-w-0 lg:col-span-5">
           <section className="border border-hairline bg-mat p-5">
             <h2 className="mb-3 border-b border-hairline pb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
               Credited Films ({person.credits.length})

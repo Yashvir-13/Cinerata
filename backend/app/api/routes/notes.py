@@ -5,13 +5,15 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from langgraph.types import Command
-from sqlalchemy import delete, func, select
+from sqlalchemy import Boolean, Text, delete, func, literal, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import AuthUser, get_current_user, require_curator
 from app.api.deps import AppServices, get_services
 from app.api.rate_limit import make_rate_limit_dependency
 from app.db.models import Film, FilmCredit, NoteSearchIndex, Person, Profile, SceneNote
+from app.db.models.base import utc_now
 from app.db.repositories import (
     create_scene_note,
     get_note_by_slug,
@@ -40,14 +42,44 @@ from app.domain.schemas.note import (
 from app.domain.schemas.quote import QuoteItem
 from app.services.gemini_drafter import DraftingError
 from app.services.quote_verifier import verify_quotes
+from app.services.revalidation import revalidate_frontend
 from app.services.search import build_index_chunks
 from app.services.storage import resolve_note_cover
+from app.services.youtube_captions import extract_youtube_video_id
 
 router = APIRouter(prefix="/api", tags=["notes"])
 logger = logging.getLogger(__name__)
 _CURATOR_ROLES = frozenset({UserRole.CURATOR.value, UserRole.ADMIN.value})
 _NON_PERSON_NAMES = frozenset({"blender foundation"})
 _submit_rate_limit = make_rate_limit_dependency(name="submit", max_requests=10, window_seconds=60.0)
+
+
+_PUBLIC_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
+_ACTIVE_INTAKE_STATES = frozenset({"queued", "running"})
+
+
+async def _revalidate_note_pages(
+    services: AppServices,
+    *,
+    film_id: str | None = None,
+    slugs: list[str] | None = None,
+) -> None:
+    tags = ["departments", "notes", "films", "people"]
+    paths = ["/", "/films", "/people", "/feed.xml"]
+    if film_id:
+        tags.append(f"film:{film_id}")
+        paths.append(f"/films/{film_id}")
+    for slug in slugs or []:
+        if slug:
+            tags.append(f"note:{slug}")
+            paths.append(f"/notes/{slug}")
+    await revalidate_frontend(
+        frontend_url=services.frontend_url,
+        revalidate_secret=services.revalidate_secret,
+        http_client=services.http_client,
+        tags=tags,
+        paths=paths,
+    )
 
 
 def _is_embeddable_video_url(*urls: str | None) -> bool:
@@ -176,6 +208,8 @@ async def _to_note_detail(
         source_url=note.source_url,
         source_name=note.source_name,
         diagram_key=note.diagram_key,
+        draft_mode=note.draft_mode,
+        caption_fallback_reason=note.caption_fallback_reason,
         status=NoteStatus(note.status),
         submitted_by_kind=ContributorKind(note.submitted_by_kind),
         submitted_by_name=note.submitted_by_name,
@@ -221,7 +255,7 @@ async def list_department_counts(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> dict[str, int]:
     """Return counts of published Scene Notes per department for the Browse filter bar."""
-    response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=600"
+    response.headers["Cache-Control"] = _PUBLIC_CACHE
     stmt = (
         select(SceneNote.department, func.count(SceneNote.id))
         .where(SceneNote.status == NoteStatus.PUBLISHED.value)
@@ -234,12 +268,13 @@ async def list_department_counts(
 @router.post("/submissions", status_code=status.HTTP_201_CREATED)
 async def create_submission(
     body: SubmissionRequest,
+    response: Response,
     user: AuthUser = Depends(get_current_user),  # noqa: B008
     _rl: None = Depends(_submit_rate_limit),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
-    """Save canonical film/credits, run the 4-step intake workflow, and pause for review."""
+    """Save canonical film/credits, queue the 4-step intake workflow, and return promptly."""
     # Only curators and admins may tag a submission as official editorial content.
     if body.submitted_by_kind == ContributorKind.EDITORIAL:
         profile = await session.get(Profile, user.user_id)
@@ -253,19 +288,13 @@ async def create_submission(
     if body.credits:
         await upsert_film_credits(session, film.id, body.credits)
 
-    initial_state: dict[str, Any] = {
-        "source_type": body.source_type,
-        "source_url": body.source_url,
-        "source_text": body.source_text,
-        "audio_storage_key": body.audio_storage_key,
-    }
     placeholder_draft = DraftNotePayload(
         title=f"{film.title} — Draft Note",
         department=Department.DIRECTING,
         problem="Waiting for intake draft.",
-        failed_attempt="Waiting for intake draft.",
+        failed_attempt=None,
         fix="Waiting for intake draft.",
-        lesson="Waiting for intake draft.",
+        lesson=None,
     )
     # Never allow a public submission to self-verify a filmmaker badge.
     note = await create_scene_note(
@@ -284,11 +313,60 @@ async def create_submission(
         created_by_user_id=user.user_id,
     )
 
+    if services.intake_worker is not None:
+        now = utc_now()
+        note.intake_status = "queued"
+        note.intake_stage = "queued"
+        note.intake_error = None
+        note.intake_updated_at = now
+        # Store initial audio_storage_key in checkpoint before enqueueing so worker finds it.
+        if body.source_type == SourceType.AUDIO and body.audio_storage_key:
+            await services.intake_graph.aupdate_state(
+                {"configurable": {"thread_id": note.id}},
+                {"audio_storage_key": body.audio_storage_key},
+            )
+        await session.commit()
+        services.intake_worker.enqueue(note.id)
+        response.status_code = status.HTTP_202_ACCEPTED
+        response.headers["Location"] = f"/api/notes/id/{note.id}/draft"
+        response.headers["Retry-After"] = "2"
+        return {
+            "id": note.id,
+            "slug": note.slug,
+            "film_id": film.id,
+            "status": note.status,
+            "intake_status": note.intake_status,
+            "intake_stage": note.intake_stage,
+            "draft_mode": note.draft_mode,
+            "submitted_by_kind": note.submitted_by_kind,
+            "contributor_verified": note.contributor_verified,
+            "error_message": None,
+            "mismatched_quotes": [],
+        }
+
+    # Inline fallback when unit tests construct AppServices without a background worker.
+    initial_state: dict[str, Any] = {
+        "source_type": body.source_type,
+        "source_url": body.source_url,
+        "source_name": body.source_name,
+        "source_text": body.source_text,
+        "audio_storage_key": body.audio_storage_key,
+        "trace_id": note.id,
+    }
     config: Any = {"configurable": {"thread_id": note.id}}
     result = await services.intake_graph.ainvoke(initial_state, config=config)
 
     draft: DraftNotePayload | None = result.get("draft")
     note.raw_transcript = str(result.get("raw_transcript") or note.raw_transcript)
+    if not note.source_name and result.get("source_name"):
+        note.source_name = str(result["source_name"]).strip() or None
+    if result.get("draft_mode"):
+        note.draft_mode = str(result["draft_mode"])
+    note.caption_fallback_reason = (
+        str(result["caption_fallback_reason"])
+        if result.get("caption_fallback_reason")
+        else None
+    )
     if draft is not None:
         note.title = draft.title
         note.department = draft.department.value
@@ -303,6 +381,12 @@ async def create_submission(
 
     final_status: NoteStatus = result.get("status", NoteStatus.DRAFT)
     note.status = final_status.value
+    err_msg = result.get("error_message")
+    note.intake_status = "failed" if err_msg else "ready"
+    note.intake_stage = "failed" if err_msg else "done"
+    note.intake_error = str(err_msg)[:500] if err_msg else None
+    note.intake_finished_at = utc_now()
+    note.intake_updated_at = note.intake_finished_at
     await session.commit()
 
     return {
@@ -310,9 +394,12 @@ async def create_submission(
         "slug": note.slug,
         "film_id": film.id,
         "status": note.status,
+        "intake_status": note.intake_status,
+        "intake_stage": note.intake_stage,
+        "draft_mode": note.draft_mode,
         "submitted_by_kind": note.submitted_by_kind,
         "contributor_verified": note.contributor_verified,
-        "error_message": result.get("error_message"),
+        "error_message": err_msg,
         "mismatched_quotes": result.get("mismatched_quotes", []),
     }
 
@@ -330,7 +417,7 @@ async def list_notes(
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> list[dict[str, Any]]:
     """List published Scene Notes with optional department, budget, tag, sort, and paging."""
-    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+    response.headers["Cache-Control"] = _PUBLIC_CACHE
     clean_tag = tag.strip().lower() if tag and tag.strip() else None
     bind = session.get_bind()
     is_postgres = bind is not None and bind.dialect.name == "postgresql"
@@ -345,8 +432,10 @@ async def list_notes(
     if budget_tier is not None:
         stmt = stmt.where(Film.budget_tier == budget_tier.value)
     if clean_tag is not None and is_postgres:
-        # Uses Postgres array containment (`@>`) so the GIN index on `tags` accelerates lookups.
-        stmt = stmt.where(SceneNote.tags.contains([clean_tag]))
+        # StringArrayType wraps JSON on SQLite, so .contains() emits LIKE on Postgres.
+        # Explicitly use `@>` with an ARRAY(Text()) RHS bind so ix_scene_notes_tags_gin fires.
+        tag_array = literal([clean_tag], type_=ARRAY(Text()))
+        stmt = stmt.where(SceneNote.tags.op("@>", return_type=Boolean())(tag_array))
 
     if sort == "oldest":
         stmt = stmt.order_by(SceneNote.published_at.asc(), SceneNote.created_at.asc())
@@ -441,6 +530,9 @@ async def list_my_notes(
             "title": note.title,
             "department": note.department,
             "status": note.status,
+            "intake_status": note.intake_status,
+            "intake_stage": note.intake_stage,
+            "intake_error": note.intake_error,
             "film_id": film.id,
             "film_title": film.title,
             "film_year": film.year,
@@ -480,6 +572,9 @@ async def list_review_queue(
             "title": note.title,
             "department": note.department,
             "status": note.status,
+            "intake_status": note.intake_status,
+            "intake_stage": note.intake_stage,
+            "intake_error": note.intake_error,
             "film_id": film.id,
             "film_title": film.title,
             "film_year": film.year,
@@ -499,6 +594,7 @@ async def get_note_draft(
     note_id: str,
     user: AuthUser = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
     """Return a Scene Note for editing only to its owner (unpublished) or a curator/admin."""
     note = await session.get(SceneNote, note_id)
@@ -511,6 +607,27 @@ async def get_note_draft(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to view this draft.",
         )
+
+    intake_error: str | None = note.intake_error
+    draft_mode: str | None = note.draft_mode
+    if (intake_error is None or draft_mode is None) and (
+        note.intake_status not in _ACTIVE_INTAKE_STATES
+    ):
+        try:
+            snapshot = await services.intake_graph.aget_state(
+                {"configurable": {"thread_id": note.id}}
+            )
+            values = snapshot.values if isinstance(snapshot.values, dict) else {}
+            if intake_error is None:
+                raw_error = values.get("error_message")
+                if isinstance(raw_error, str) and raw_error.strip():
+                    intake_error = raw_error.strip()
+            if draft_mode is None:
+                raw_mode = values.get("draft_mode")
+                if isinstance(raw_mode, str) and raw_mode.strip():
+                    draft_mode = raw_mode.strip()
+        except Exception:
+            logger.warning("Could not inspect LangGraph checkpoint for draft %s.", note.id)
 
     film = await session.get(Film, note.film_id)
     quotes = [QuoteItem.model_validate(q) for q in note.quotes_json]
@@ -536,6 +653,15 @@ async def get_note_draft(
         "diagram_key": note.diagram_key,
         "mismatched_quotes": mismatched,
         "raw_transcript": note.raw_transcript,
+        "intake_status": note.intake_status,
+        "intake_stage": note.intake_stage,
+        "intake_error": intake_error,
+        "intake_attempts": note.intake_attempts,
+        "intake_started_at": note.intake_started_at,
+        "intake_finished_at": note.intake_finished_at,
+        "intake_updated_at": note.intake_updated_at,
+        "draft_mode": draft_mode,
+        "caption_fallback_reason": note.caption_fallback_reason,
         "status": note.status,
         "submitted_by_kind": note.submitted_by_kind,
         "submitted_by_name": note.submitted_by_name,
@@ -591,6 +717,8 @@ async def update_note(
         await replace_search_chunks(session, note_id=note.id, chunks=chunks)
 
     await session.commit()
+    if note.status == NoteStatus.PUBLISHED.value:
+        await _revalidate_note_pages(services, film_id=note.film_id, slugs=[note.slug])
     return {
         "id": note.id,
         "slug": note.slug,
@@ -603,11 +731,12 @@ async def update_note(
 @router.post("/notes/id/{note_id}/retry-draft")
 async def retry_note_draft(
     note_id: str,
+    response: Response,
     user: AuthUser = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
-    """Re-run drafting and quote checks from saved raw_transcript (owner or curator)."""
+    """Re-run drafting from saved raw_transcript or public YouTube URL (owner or curator)."""
     note = await session.get(SceneNote, note_id)
     if note is None:
         raise HTTPException(status_code=404, detail="Scene Note not found.")
@@ -623,27 +752,96 @@ async def retry_note_draft(
             status_code=status.HTTP_409_CONFLICT,
             detail="Published notes cannot be re-drafted automatically.",
         )
-    if not note.raw_transcript.strip():
+    if note.intake_status in _ACTIVE_INTAKE_STATES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This draft is already being processed. Wait a moment and refresh.",
+        )
+
+    can_retry_youtube = (
+        note.source_type == SourceType.URL.value
+        and bool(note.source_url)
+        and extract_youtube_video_id(note.source_url or "") is not None
+    )
+    if not note.raw_transcript.strip() and not can_retry_youtube:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="No saved transcript is available to re-draft this note.",
         )
 
-    try:
-        draft = await services.drafter.draft(raw_transcript=note.raw_transcript)
-    except DraftingError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc) or "Could not draft this note right now. Please retry shortly.",
-        ) from exc
+    if services.intake_worker is not None:
+        note.intake_status = "queued"
+        note.intake_stage = "queued"
+        note.intake_error = None
+        note.intake_updated_at = utc_now()
+        await session.commit()
+        services.intake_worker.enqueue(note.id)
+        response.status_code = status.HTTP_202_ACCEPTED
+        response.headers["Location"] = f"/api/notes/id/{note.id}/draft"
+        response.headers["Retry-After"] = "2"
+        return {
+            "id": note.id,
+            "slug": note.slug,
+            "status": note.status,
+            "intake_status": note.intake_status,
+            "intake_stage": note.intake_stage,
+            "draft_mode": note.draft_mode,
+            "mismatched_quotes": [],
+        }
 
-    checked_quotes, mismatched = verify_quotes(draft.quotes, note.raw_transcript)
+    draft_mode: str | None = "transcript" if note.raw_transcript.strip() else "video_url"
+    if note.raw_transcript.strip():
+        try:
+            draft = await services.drafter.draft(raw_transcript=note.raw_transcript)
+        except DraftingError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc) or "Could not draft this note right now. Please retry shortly.",
+            ) from exc
+        checked_quotes, mismatched = verify_quotes(draft.quotes, note.raw_transcript)
+    else:
+        retry_state: dict[str, Any] = {
+            "source_type": SourceType.URL,
+            "source_url": note.source_url,
+            "source_name": note.source_name,
+            "trace_id": note.id,
+            "error_message": None,
+            "retry_count": 0,
+        }
+        result = await services.intake_graph.ainvoke(
+            retry_state,
+            config={"configurable": {"thread_id": note.id}},
+        )
+        draft_obj: DraftNotePayload | None = result.get("draft")
+        if draft_obj is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(result.get("error_message") or "Could not draft this note right now."),
+            )
+        draft = draft_obj
+        note.raw_transcript = str(result.get("raw_transcript") or note.raw_transcript)
+        draft_mode = result.get("draft_mode") or "video_url"
+        note.caption_fallback_reason = (
+            str(result["caption_fallback_reason"])
+            if result.get("caption_fallback_reason")
+            else None
+        )
+        checked_quotes = list(draft.quotes)
+        mismatched = list(result.get("mismatched_quotes") or [])
+        if not note.source_name and result.get("source_name"):
+            note.source_name = str(result["source_name"]).strip() or None
+        note.status = result.get("status", NoteStatus.IN_REVIEW).value
+
     note.title = draft.title
     note.department = draft.department.value
     note.problem = draft.problem
     note.failed_attempt = draft.failed_attempt
     note.fix = draft.fix
     note.lesson = draft.lesson
+    note.draft_mode = draft_mode
+    note.intake_status = "ready"
+    note.intake_stage = "done"
+    note.intake_error = None
     note.tags = [t.strip().lower() for t in draft.tags if t.strip()]
     note.quotes_json = [q.model_dump() for q in checked_quotes]
     if not note.source_name and draft.source_name:
@@ -654,6 +852,9 @@ async def retry_note_draft(
         "id": note.id,
         "slug": note.slug,
         "status": note.status,
+        "intake_status": note.intake_status,
+        "intake_stage": note.intake_stage,
+        "draft_mode": draft_mode,
         "title": note.title,
         "department": note.department,
         "quotes": [q.model_dump() for q in checked_quotes],
@@ -683,6 +884,11 @@ async def submit_note_for_review(
             status_code=status.HTTP_409_CONFLICT,
             detail="This note is already published.",
         )
+    if note.intake_status in _ACTIVE_INTAKE_STATES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Wait for the draft to finish processing before submitting for review.",
+        )
 
     note.status = NoteStatus.IN_REVIEW.value
     await session.commit()
@@ -694,6 +900,7 @@ async def unpublish_note(
     note_id: str,
     _curator: AuthUser = Depends(require_curator),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
     """Move a published Scene Note back to review and remove it from public search."""
     note = await session.get(SceneNote, note_id)
@@ -706,6 +913,7 @@ async def unpublish_note(
         delete(NoteSearchIndex).where(NoteSearchIndex.scene_note_id == note.id)
     )
     await session.commit()
+    await _revalidate_note_pages(services, film_id=note.film_id, slugs=[note.slug])
     return {"id": note.id, "slug": note.slug, "status": note.status}
 
 
@@ -714,6 +922,7 @@ async def delete_note(
     note_id: str,
     user: AuthUser = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    services: AppServices = Depends(get_services),  # noqa: B008
 ) -> Response:
     """Delete a draft (owner or curator) or a published Scene Note (curator only)."""
     note = await session.get(SceneNote, note_id)
@@ -734,8 +943,13 @@ async def delete_note(
                 detail="Only curators can delete published notes.",
             )
 
+    was_published = note.status == NoteStatus.PUBLISHED.value
+    old_slug = note.slug
+    old_film_id = note.film_id
     await session.delete(note)
     await session.commit()
+    if was_published:
+        await _revalidate_note_pages(services, film_id=old_film_id, slugs=[old_slug])
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -744,6 +958,7 @@ async def verify_note_contributor(
     note_id: str,
     _curator: AuthUser = Depends(require_curator),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
     """Mark a Scene Note contributor verified after a curator checks real proof."""
     note = await session.get(SceneNote, note_id)
@@ -751,6 +966,8 @@ async def verify_note_contributor(
         raise HTTPException(status_code=404, detail="Scene Note not found.")
     note.contributor_verified = True
     await session.commit()
+    if note.status == NoteStatus.PUBLISHED.value:
+        await _revalidate_note_pages(services, film_id=note.film_id, slugs=[note.slug])
     return {
         "id": note.id,
         "submitted_by_kind": note.submitted_by_kind,
@@ -770,7 +987,13 @@ async def approve_note(
     note = await session.get(SceneNote, note_id)
     if note is None:
         raise HTTPException(status_code=404, detail="Scene Note not found.")
+    if note.intake_status in _ACTIVE_INTAKE_STATES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Wait for the draft to finish processing before approving.",
+        )
 
+    old_slug = note.slug
     checked_quotes, _ = verify_quotes(body.quotes, note.raw_transcript)
     approved_payload = body.model_copy(update={"quotes": checked_quotes})
 
@@ -798,6 +1021,11 @@ async def approve_note(
         session, note_id=note.id, approved_payload=approved_payload, chunks=chunks
     )
     await session.commit()
+    await _revalidate_note_pages(
+        services,
+        film_id=published.film_id,
+        slugs=list({old_slug, published.slug}),
+    )
     return await _to_note_detail(session, published)
 
 
@@ -808,7 +1036,7 @@ async def get_note(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> NoteDetailOut:
     """Return one published Scene Note by its unique slug."""
-    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+    response.headers["Cache-Control"] = _PUBLIC_CACHE
     note = await get_note_by_slug(session, slug)
     if note is None or note.status != NoteStatus.PUBLISHED.value:
         raise HTTPException(status_code=404, detail="Scene Note not found.")
@@ -821,7 +1049,7 @@ async def list_films(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> list[dict[str, Any]]:
     """List films with published Scene Notes for the /films directory page."""
-    response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=600"
+    response.headers["Cache-Control"] = _PUBLIC_CACHE
     rows = (
         await session.execute(
             select(Film, func.count(SceneNote.id))
@@ -854,7 +1082,7 @@ async def list_people(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> list[dict[str, Any]]:
     """List credited crew/cast attached to films with published Scene Notes."""
-    response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=600"
+    response.headers["Cache-Control"] = _PUBLIC_CACHE
     rows = (
         await session.execute(
             select(Person, FilmCredit.role, Film.id, SceneNote.id)
@@ -910,7 +1138,7 @@ async def get_film(
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> dict[str, Any]:
     """Return canonical Film details, crew/cast credits, and its published Scene Notes."""
-    response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=600"
+    response.headers["Cache-Control"] = _PUBLIC_CACHE
     film = await session.get(Film, film_id)
     if film is None:
         raise HTTPException(status_code=404, detail="Film not found.")
@@ -924,10 +1152,12 @@ async def get_film(
     ).all()
     notes = (
         await session.execute(
-            select(SceneNote).where(
+            select(SceneNote)
+            .where(
                 SceneNote.film_id == film.id,
                 SceneNote.status == NoteStatus.PUBLISHED.value,
             )
+            .order_by(SceneNote.published_at.desc(), SceneNote.created_at.desc())
         )
     ).scalars().all()
 
@@ -1001,7 +1231,7 @@ async def get_person(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> dict[str, Any]:
     """Return canonical Person details, credited Films, and published Scene Notes."""
-    response.headers["Cache-Control"] = "public, max-age=120, stale-while-revalidate=600"
+    response.headers["Cache-Control"] = _PUBLIC_CACHE
     person = await session.get(Person, person_id)
     if person is None:
         raise HTTPException(status_code=404, detail="Person not found.")

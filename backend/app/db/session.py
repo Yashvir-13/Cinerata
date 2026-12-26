@@ -18,8 +18,14 @@ from app.config import get_settings
 def get_engine() -> AsyncEngine:
     """Create and cache the async database engine."""
     settings = get_settings()
-    # pool_pre_ping checks dead connections before reusing them (avoids idle-timeout errors).
-    return create_async_engine(settings.database_url, pool_pre_ping=True)
+    # Keep pool small enough for Supabase free-tier Session Pooler (15 clients total),
+    # leaving room for AsyncPostgresSaver (max_size=2) and rolling restarts.
+    return create_async_engine(
+        settings.database_url,
+        pool_pre_ping=True,
+        pool_size=4,
+        max_overflow=2,
+    )
 
 
 @lru_cache(maxsize=1)

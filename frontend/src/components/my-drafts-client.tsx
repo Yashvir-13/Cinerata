@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { api } from "@/lib/api";
-import { formatDepartment } from "@/lib/format";
+import { formatDepartment, formatMonthYear } from "@/lib/format";
 import { queryKeys } from "@/lib/query-keys";
 import type { NoteQueueItem, NoteStatus } from "@/lib/types";
 
@@ -121,7 +121,10 @@ export function MyDraftsClient() {
         </div>
       ) : draftsQuery.error ? (
         <div className="border border-hairline bg-mat p-6">
-          <p className="text-sm text-muted">Could not load your drafts right now.</p>
+          <p className="mb-3 text-sm text-muted">Could not load your drafts right now.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void draftsQuery.refetch()}>
+            Try again
+          </Button>
         </div>
       ) : notes.length === 0 ? (
         <div className="border border-hairline bg-mat p-8 text-center">
@@ -147,10 +150,24 @@ export function MyDraftsClient() {
                   <span className={`px-1.5 py-0.5 ${statusClass(item.status)}`}>
                     {statusLabel(item.status)}
                   </span>
+                  {item.intake_status === "queued" || item.intake_status === "running" ? (
+                    <span className="bg-mat px-1.5 py-0.5 text-ink">
+                      {item.intake_stage || item.intake_status}
+                    </span>
+                  ) : item.intake_status === "failed" ? (
+                    <span className="bg-danger-bg px-1.5 py-0.5 text-danger-ink">
+                      needs attention
+                    </span>
+                  ) : null}
                   <span className="text-muted">{formatDepartment(item.department)}</span>
                   <span className="text-muted">
                     {item.verified_quote_count}/{item.quote_count} quotes checked
                   </span>
+                  {(item.published_at || item.created_at) && (
+                    <span className="text-muted">
+                      {formatMonthYear(item.published_at || item.created_at)}
+                    </span>
+                  )}
                 </div>
                 <Link
                   href={

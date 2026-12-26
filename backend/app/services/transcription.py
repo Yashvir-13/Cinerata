@@ -184,6 +184,9 @@ class CloudTranscriber:
         if self._caption_fetcher is not None:
             try:
                 transcript = (await self._caption_fetcher(url)).strip()
+            except UnreadableSourceError:
+                # Preserve specific reasons (e.g. YouTube IP block vs non-YouTube URL).
+                raise
             except Exception as exc:
                 raise UnreadableSourceError(UNREADABLE_URL_MESSAGE) from exc
             if not transcript:

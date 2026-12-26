@@ -128,6 +128,17 @@ export function PeopleDirectoryClient({
             <div key={idx} className="editorial-skeleton h-28 w-full" />
           ))}
         </div>
+      ) : peopleQuery.error ? (
+        <div className="border-b border-hairline py-16 text-center">
+          <p className="mb-3 font-display text-2xl text-ink">Could not load crew right now.</p>
+          <button
+            type="button"
+            onClick={() => void peopleQuery.refetch()}
+            className="border border-hairline px-4 py-2 font-mono text-xs uppercase tracking-[0.08em] text-ink hover:border-ink cursor-pointer"
+          >
+            Try again
+          </button>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="border-b border-hairline py-16 text-center">
           <p className="font-display text-2xl text-ink">No matching crew credits yet.</p>

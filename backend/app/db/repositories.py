@@ -20,6 +20,7 @@ from app.domain.schemas.media import MediaItem
 from app.domain.schemas.note import DraftNotePayload
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_PLACEHOLDER_SLUG_RE = re.compile(r"(?:^|-)draft-note(?:-\d+)?$")
 
 
 def normalize_name(text: str) -> str:
@@ -33,15 +34,19 @@ def slugify(text: str) -> str:
     return slug or "scene-note"
 
 
-async def _generate_unique_slug(session: AsyncSession, title: str) -> str:
+async def _generate_unique_slug(
+    session: AsyncSession,
+    title: str,
+    *,
+    exclude_note_id: str | None = None,
+) -> str:
     base = slugify(title)
-    existing = (
-        await session.execute(
-            select(SceneNote.slug).where(
-                (SceneNote.slug == base) | (SceneNote.slug.like(f"{base}-%"))
-            )
-        )
-    ).scalars().all()
+    stmt = select(SceneNote.slug).where(
+        (SceneNote.slug == base) | (SceneNote.slug.like(f"{base}-%"))
+    )
+    if exclude_note_id is not None:
+        stmt = stmt.where(SceneNote.id != exclude_note_id)
+    existing = (await session.execute(stmt)).scalars().all()
     if base not in existing:
         return base
 
@@ -173,6 +178,7 @@ async def upsert_film_credits(
         job_title = credit.job_title.strip() if credit.job_title else None
         # Match on job_title too so one person holding two roles in the same bucket
         # (e.g. Gaffer + Best Boy Electric) keeps both real credits.
+        # Avoid adding a blank-job duplicate when a titled row for (person, role) already exists.
         existing = (
             await session.execute(
                 select(FilmCredit).where(
@@ -184,6 +190,36 @@ async def upsert_film_credits(
                 )
             )
         ).scalar_one_or_none()
+
+        if existing is None and job_title is None:
+            existing = (
+                await session.execute(
+                    select(FilmCredit).where(
+                        FilmCredit.film_id == film_id,
+                        FilmCredit.person_id == person.id,
+                        FilmCredit.role == credit.role.value,
+                        func.coalesce(FilmCredit.character_name, "") == (character or ""),
+                    )
+                )
+            ).scalars().first()
+        elif existing is None and job_title is not None:
+            # Upgrade an existing blank job_title row instead of creating a duplicate credit.
+            blank_row = (
+                await session.execute(
+                    select(FilmCredit).where(
+                        FilmCredit.film_id == film_id,
+                        FilmCredit.person_id == person.id,
+                        FilmCredit.role == credit.role.value,
+                        func.coalesce(FilmCredit.job_title, "") == "",
+                        func.coalesce(FilmCredit.character_name, "") == (character or ""),
+                    )
+                )
+            ).scalars().first()
+            if blank_row is not None:
+                blank_row.job_title = job_title
+                await session.flush()
+                saved.append(blank_row)
+                continue
 
         if existing is not None:
             saved.append(existing)
@@ -293,6 +329,13 @@ async def publish_scene_note(
         raise ValueError(f"Scene Note {note_id!r} was not found.")
 
     note.title = approved_payload.title
+    # Replace placeholder `*-draft-note` slugs on first publish, without breaking real URLs later.
+    if _PLACEHOLDER_SLUG_RE.search(note.slug):
+        candidate_base = slugify(approved_payload.title)
+        if not _PLACEHOLDER_SLUG_RE.search(candidate_base):
+            note.slug = await _generate_unique_slug(
+                session, approved_payload.title, exclude_note_id=note.id
+            )
     note.department = approved_payload.department.value
     note.problem = approved_payload.problem
     note.failed_attempt = approved_payload.failed_attempt

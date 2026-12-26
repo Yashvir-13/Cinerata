@@ -193,8 +193,18 @@ export function BrowseClient({ initialDepartments, initialNotes }: BrowseClientP
   }, [isSearchMode, searchQuery.data, listQuery.data]);
 
   const latestPublished = React.useMemo(() => {
-    const first = listQuery.data?.pages?.[0]?.[0];
-    return first?.published_at ? formatMonthYear(first.published_at) : "";
+    const all = (listQuery.data?.pages ?? []).flat();
+    let newestMs = 0;
+    let newestIso: string | null = null;
+    for (const row of all) {
+      if (!row.published_at) continue;
+      const ms = new Date(row.published_at).getTime();
+      if (!Number.isNaN(ms) && ms > newestMs) {
+        newestMs = ms;
+        newestIso = row.published_at;
+      }
+    }
+    return newestIso ? formatMonthYear(newestIso) : "";
   }, [listQuery.data]);
 
   const isFiltered = Boolean(urlQuery.trim() || activeDepartment || activeBudget || urlTag);
@@ -434,29 +444,37 @@ export function BrowseClient({ initialDepartments, initialNotes }: BrowseClientP
               </Button>
             </div>
           ) : archiveItems.length === 0 ? (
-            <div className="py-20 text-center">
-              <p className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
-                {isSearchMode ? `Query: "${urlQuery.trim()}"` : "Archive"}
-              </p>
-              <h2 className="mb-3 font-display text-3xl font-medium text-ink">
-                {emptyMessage}
-              </h2>
-              <p className="mx-auto mb-8 max-w-[46ch] text-[0.9375rem] text-muted">
-                {isFiltered
-                  ? "Try removing a filter or searching with simpler words—or add a verified note from a real interview or shoot."
-                  : "Submit a real interview, voice note, or transcript to publish the next Scene Note."}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                {isFiltered && (
-                  <Button type="button" variant="outline" onClick={clearAllFilters}>
-                    Clear filters
-                  </Button>
-                )}
-                <Button asChild variant="accent">
-                  <Link href="/submit">Submit a Scene Note</Link>
-                </Button>
+            showHeroAndHighlights ? (
+              <div className="py-12 text-center">
+                <p className="font-mono text-xs uppercase tracking-[0.08em] text-muted">
+                  All {items.length} published {items.length === 1 ? "note is" : "notes are"} featured above.
+                </p>
               </div>
-            </div>
+            ) : (
+              <div className="py-20 text-center">
+                <p className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
+                  {isSearchMode ? `Query: "${urlQuery.trim()}"` : "Archive"}
+                </p>
+                <h2 className="mb-3 font-display text-3xl font-medium text-ink">
+                  {emptyMessage}
+                </h2>
+                <p className="mx-auto mb-8 max-w-[46ch] text-[0.9375rem] text-muted">
+                  {isFiltered
+                    ? "Try removing a filter or searching with simpler words—or add a verified note from a real interview or shoot."
+                    : "Submit a real interview, voice note, or transcript to publish the next Scene Note."}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-4">
+                  {isFiltered && (
+                    <Button type="button" variant="outline" onClick={clearAllFilters}>
+                      Clear filters
+                    </Button>
+                  )}
+                  <Button asChild variant="accent">
+                    <Link href="/submit">Submit a Scene Note</Link>
+                  </Button>
+                </div>
+              </div>
+            )
           ) : (
             <AnimatePresence mode="wait">
               <motion.div

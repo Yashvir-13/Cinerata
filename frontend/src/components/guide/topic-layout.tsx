@@ -29,7 +29,8 @@ export function TopicLayout({
     queryKey: queryKeys.notes({ department: topic.department, limit: 4 }),
     queryFn: ({ signal }) =>
       api.listNotes({ department: topic.department, limit: 4 }, signal),
-    initialData: initialNotes ?? undefined,
+    // Never let an empty build-time snapshot mask live notes.
+    initialData: initialNotes && initialNotes.length > 0 ? initialNotes : undefined,
   });
 
   const notes = notesQuery.data ?? [];
@@ -65,8 +66,8 @@ export function TopicLayout({
       </section>
 
       {/* Plain-English basics + crew roles + glossary */}
-      <div className="grid grid-cols-12 gap-10 border-b border-hairline py-12">
-        <section className="col-span-12 space-y-6 lg:col-span-7">
+      <div className="grid grid-cols-1 gap-10 border-b border-hairline py-12 lg:grid-cols-12">
+        <section className="min-w-0 space-y-6 lg:col-span-7">
           <div>
             <h2 className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-accent">
               Core Idea
@@ -88,7 +89,7 @@ export function TopicLayout({
           </div>
         </section>
 
-        <aside className="col-span-12 space-y-8 lg:col-span-5">
+        <aside className="min-w-0 space-y-8 lg:col-span-5">
           <div className="border border-hairline bg-mat p-5">
             <h2 className="mb-3 border-b border-hairline pb-3 font-mono text-xs uppercase tracking-[0.08em] text-ink">
               Crew Roles

@@ -7,11 +7,13 @@ import { useTheme } from "next-themes";
 import { AlertCircle, ArrowLeft, ArrowRight, Check, Copy, Link2 } from "lucide-react";
 
 import { BeforeAfterSlider } from "./before-after-slider";
+import { GuideDiagramBySlug } from "./guide/guide-diagrams";
 import { NoteDetailSkeleton } from "./skeletons";
 import { StickyTechRail } from "./sticky-tech-rail";
 import { VideoEmbed } from "./video-embed";
 import { Button } from "./ui/button";
 import { api, ApiError } from "@/lib/api";
+import { GUIDE_TOPICS, type GuideSlug } from "@/data/guide-topics";
 import {
   estimateReadingTime,
   formatDepartment,
@@ -157,6 +159,63 @@ export function NoteBreakdownClient({
       api.listNotes({ department: note!.department, limit: 6 }, signal),
     enabled: Boolean(note?.department),
   });
+
+  const correctionsQuery = useQuery({
+    queryKey: ["note-corrections", slug],
+    queryFn: ({ signal }) => api.listPublicCorrections(slug, signal),
+    enabled: Boolean(note?.status === "published"),
+    staleTime: 60_000,
+  });
+
+  const endSentinelRef = React.useRef<HTMLDivElement>(null);
+
+  // Support `?t=135` deep-links straight into the embedded video timestamp.
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const rawT = new URLSearchParams(window.location.search).get("t");
+    if (!rawT) return;
+    const seconds = Number(rawT);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      setSeekMs(Math.floor(seconds) * 1000);
+      setSeekCounter((count) => count + 1);
+    }
+  }, [slug]);
+
+  // Cookieless view event (deduped per tab session so refreshes don't inflate counts).
+  React.useEffect(() => {
+    if (!note || note.status !== "published" || typeof window === "undefined") return;
+    const key = `cinerata:viewed:${note.id}`;
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, "1");
+    } catch {
+      // Ignore storage failures in private browsers.
+    }
+    void api.recordNoteEvent(note.id, "view").catch(() => undefined);
+  }, [note]);
+
+  // Cookieless read-completion marker when the reader reaches the end of the breakdown.
+  React.useEffect(() => {
+    const el = endSentinelRef.current;
+    if (!el || !note || note.status !== "published" || typeof window === "undefined") return;
+    const key = `cinerata:read:${note.id}`;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        try {
+          if (window.sessionStorage.getItem(key)) return;
+          window.sessionStorage.setItem(key, "1");
+        } catch {
+          // Ignore storage failures.
+        }
+        void api.recordNoteEvent(note.id, "read_complete").catch(() => undefined);
+      },
+      { threshold: 0.25 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [note]);
 
   const related = React.useMemo(() => {
     if (!note || !relatedQuery.data) return [];
@@ -358,8 +417,8 @@ export function NoteBreakdownClient({
       </header>
 
       {/* Open 2-column reading layout */}
-      <div className="grid grid-cols-12 items-start gap-10 lg:gap-16">
-        <div className="col-span-12 lg:col-span-8">
+      <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-16">
+        <div className="min-w-0 lg:col-span-8">
           <VideoEmbed
             sourceUrl={embedUrl}
             sourceName={note.source_name}
@@ -516,7 +575,99 @@ export function NoteBreakdownClient({
                 <p className="text-[1.0625rem] leading-[1.7] text-ink">{note.lesson}</p>
               </section>
             )}
+
+            {/* Never silently drop quotes past the mapped section slots (e.g. when hasFailed is false). */}
+            {(() => {
+              const usedIndices = new Set<number>([0, 1]);
+              if (hasFailed) usedIndices.add(2);
+              if (hasLesson) usedIndices.add(3);
+              const overflowQuotes = sortedQuotes.filter((_, idx) => !usedIndices.has(idx));
+              if (overflowQuotes.length === 0) return null;
+              return (
+                <section id="sec-more-quotes" className="scroll-mt-24 py-10">
+                  <h2 className="mb-5 font-mono text-xs uppercase tracking-[0.08em] text-ink">
+                    More from the source
+                  </h2>
+                  <div className="space-y-6">
+                    {overflowQuotes.map((item, idx) => (
+                      <QuoteBlock
+                        key={`${item.start_ms}-${idx}`}
+                        item={item}
+                        fallbackSourceName={note.source_name}
+                        onJump={handleJump}
+                      />
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
           </div>
+
+          <div ref={endSentinelRef} className="h-px w-full" aria-hidden="true" />
+
+          {/* Inline Guide diagram when a note carries a matching diagram_key */}
+          {note.diagram_key &&
+            GUIDE_TOPICS.some((t) => t.slug === note.diagram_key) && (
+              <section className="border-t border-hairline pt-10 pb-12">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
+                    Craft Diagram
+                  </h2>
+                  <Link
+                    href={`/guide/${note.diagram_key}`}
+                    className="font-mono text-xs uppercase tracking-[0.06em] text-muted underline decoration-hairline underline-offset-4 hover:text-ink"
+                  >
+                    Open in Guide →
+                  </Link>
+                </div>
+                <GuideDiagramBySlug slug={note.diagram_key as GuideSlug} />
+              </section>
+            )}
+
+          {/* Accepted corrections & updates transparency log */}
+          {correctionsQuery.data && correctionsQuery.data.length > 0 && (
+            <section className="border-t border-hairline pt-8 pb-8">
+              <h2 className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
+                Corrections &amp; updates
+              </h2>
+              <ul className="space-y-2 text-sm text-muted">
+                {correctionsQuery.data.map((corr) => (
+                  <li key={corr.id}>
+                    <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink">
+                      {formatMonthYear(corr.resolved_at)}:
+                    </span>{" "}
+                    {corr.curator_note}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Go deeper cross-link into the beginner Guide */}
+          {(() => {
+            const guideTopic = GUIDE_TOPICS.find((t) => t.department === note.department);
+            if (!guideTopic) return null;
+            return (
+              <section className="border-t border-hairline py-6">
+                <Link
+                  href={`/guide/${guideTopic.slug}`}
+                  className="group flex flex-wrap items-baseline justify-between gap-2"
+                >
+                  <div>
+                    <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
+                      Go deeper in the Guide
+                    </span>
+                    <p className="font-display text-xl text-ink group-hover:text-accent">
+                      {guideTopic.label}: {guideTopic.title}
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs uppercase tracking-[0.08em] text-ink group-hover:text-accent">
+                    Open topic →
+                  </span>
+                </Link>
+              </section>
+            );
+          })()}
 
           {/* Interactive Before / After Split-Frame Slider */}
           {beforeMedia && afterMedia && (
@@ -634,7 +785,7 @@ export function NoteBreakdownClient({
         </div>
 
         {/* Sticky technical sheet rail */}
-        <div className="col-span-12 lg:col-span-4">
+        <div className="min-w-0 lg:col-span-4">
           <StickyTechRail note={note} chapters={chapters} readingTime={readingTime} updatedLabel={updatedLabel} />
         </div>
       </div>

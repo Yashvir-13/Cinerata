@@ -44,7 +44,7 @@ export function DirectingDiagram() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="border border-hairline bg-surface-bright p-4 lg:col-span-7">
             <svg
-              viewBox="0 0 560 280"
+              viewBox="0 0 560 302"
               className="h-auto w-full"
               role="img"
               aria-label={
@@ -62,7 +62,7 @@ export function DirectingDiagram() {
               />
               <text
                 x="280"
-                y="265"
+                y="286"
                 textAnchor="middle"
                 fill="var(--muted)"
                 fontFamily="var(--font-jetbrains-mono), monospace"

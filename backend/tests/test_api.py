@@ -405,13 +405,19 @@ class TestSubmissionApproveBrowseSearchFlow:
             await session.commit()
 
         depts = await client.get("/api/departments")
-        assert depts.headers["cache-control"] == "public, max-age=120, stale-while-revalidate=600"
+        assert depts.headers["cache-control"] == (
+            "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
+        )
 
         notes = await client.get("/api/notes")
-        assert notes.headers["cache-control"] == "public, max-age=60, stale-while-revalidate=300"
+        assert notes.headers["cache-control"] == (
+            "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
+        )
 
         search = await client.get("/api/search", params={"q": "echo"})
-        assert search.headers["cache-control"] == "public, max-age=30, stale-while-revalidate=120"
+        assert search.headers["cache-control"] == (
+            "public, max-age=0, s-maxage=30, stale-while-revalidate=60"
+        )
 
         me = await client.get("/api/me", headers=_auth_headers("reader-test"))
         assert me.headers["cache-control"] == "private, no-store"
@@ -783,7 +789,7 @@ class TestDirectoryAndRetryDraftRoutes:
 
         films_resp = await client.get("/api/films")
         assert films_resp.status_code == 200
-        assert "public, max-age=120" in films_resp.headers["cache-control"]
+        assert "s-maxage=60" in films_resp.headers["cache-control"]
         films = films_resp.json()
         assert len(films) == 1
         assert films[0]["title"] == "Dune: Part One"

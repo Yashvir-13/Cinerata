@@ -3,10 +3,11 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Command } from "cmdk";
-import { ArrowRight, Film, Search, Users, X } from "lucide-react";
+import { ArrowRight, BookOpen, Film, Search, Users, X } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { api } from "@/lib/api";
+import { GUIDE_TOPICS } from "@/data/guide-topics";
 import { formatBudgetTier, formatCreditRole, formatDepartment, formatInitials } from "@/lib/format";
 import type { FilmDirectoryItem, PersonDirectoryItem, SearchResultItem } from "@/lib/types";
 
@@ -111,8 +112,22 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
     router.push(href);
   };
 
+  const matchingGuide = React.useMemo(() => {
+    if (!trimmed) return [];
+    return GUIDE_TOPICS.filter(
+      (topic) =>
+        topic.title.toLowerCase().includes(trimmed) ||
+        topic.label.toLowerCase().includes(trimmed) ||
+        topic.summary.toLowerCase().includes(trimmed) ||
+        topic.glossary.some((g) => g.term.toLowerCase().includes(trimmed))
+    ).slice(0, 4);
+  }, [trimmed]);
+
   const hasAnyMatches =
-    noteResults.length > 0 || matchingFilms.length > 0 || matchingPeople.length > 0;
+    noteResults.length > 0 ||
+    matchingFilms.length > 0 ||
+    matchingPeople.length > 0 ||
+    matchingGuide.length > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -254,6 +269,32 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
                     <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
                       {person.note_count} {person.note_count === 1 ? "note" : "notes"}
                     </span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
+            {matchingGuide.length > 0 && (
+              <Command.Group
+                heading="Guide"
+                className="[&_[cmdk-group-heading]]:bg-mat [&_[cmdk-group-heading]]:px-4 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.12em] [&_[cmdk-group-heading]]:text-muted"
+              >
+                {matchingGuide.map((topic) => (
+                  <Command.Item
+                    key={topic.slug}
+                    value={`guide-${topic.slug}`}
+                    onSelect={() => navigate(`/guide/${topic.slug}`)}
+                    className="flex cursor-pointer items-center justify-between gap-4 border-t border-hairline px-4 py-2.5 text-left transition-colors data-[selected=true]:bg-mat"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-ink">
+                          {topic.label}: {topic.title}
+                        </p>
+                        <p className="truncate text-xs text-muted">{topic.summary}</p>
+                      </div>
+                    </div>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
                   </Command.Item>
                 ))}
               </Command.Group>

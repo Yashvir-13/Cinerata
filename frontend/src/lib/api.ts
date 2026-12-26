@@ -1,6 +1,10 @@
 import type {
+  AccountSummary,
   BudgetTier,
+  CorrectionIssueType,
+  CorrectionStatus,
   CreditInput,
+  CuratorCorrectionItem,
   CurrentUser,
   Department,
   DraftNotePayload,
@@ -10,6 +14,7 @@ import type {
   FilmLookupItem,
   LookupResponse,
   NoteDetail,
+  NoteEngagement,
   NoteQueueItem,
   NoteSummary,
   PersonDetail,
@@ -17,6 +22,7 @@ import type {
   PersonLookupItem,
   PresignUploadRequest,
   PresignUploadResponse,
+  PublicCorrectionItem,
   SearchResponse,
   SubmissionRequest,
   SubmissionResponse,
@@ -168,8 +174,12 @@ export const api = {
     });
   },
 
-  getNoteDraft(noteId: string, token?: string | null): Promise<DraftNoteResponse> {
-    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/draft`, { token });
+  getNoteDraft(
+    noteId: string,
+    token?: string | null,
+    signal?: AbortSignal
+  ): Promise<DraftNoteResponse> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/draft`, { token, signal });
   },
 
   approveNote(
@@ -272,6 +282,91 @@ export const api = {
 
   getPerson(id: string, signal?: AbortSignal): Promise<PersonDetail> {
     return requestJson(`/api/people/${encodeURIComponent(id)}`, { signal });
+  },
+
+  submitCorrection(
+    noteId: string,
+    body: {
+      issue_type: CorrectionIssueType;
+      quote_text?: string | null;
+      timestamp_ms?: number | null;
+      details: string;
+      source_url?: string | null;
+    },
+    token?: string | null
+  ): Promise<{ id: string; status: CorrectionStatus }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/corrections`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      token,
+    });
+  },
+
+  listPublicCorrections(slug: string, signal?: AbortSignal): Promise<PublicCorrectionItem[]> {
+    return requestJson(`/api/notes/${encodeURIComponent(slug)}/corrections`, { signal });
+  },
+
+  listCuratorCorrections(
+    token: string,
+    status: CorrectionStatus | "all" = "open",
+    signal?: AbortSignal
+  ): Promise<CuratorCorrectionItem[]> {
+    return requestJson(`/api/corrections?status=${encodeURIComponent(status)}`, {
+      token,
+      signal,
+      cache: "no-store",
+    });
+  },
+
+  resolveCorrection(
+    correctionId: string,
+    body: { status: "accepted" | "dismissed"; curator_note?: string | null },
+    token: string
+  ): Promise<{ id: string; status: CorrectionStatus }> {
+    return requestJson(`/api/corrections/${encodeURIComponent(correctionId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      token,
+    });
+  },
+
+  getNoteEngagement(noteId: string, token: string): Promise<NoteEngagement> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/engagement`, {
+      token,
+      cache: "no-store",
+    });
+  },
+
+  setNoteSaved(noteId: string, saved: boolean, token: string): Promise<{ saved: boolean }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/save`, {
+      method: saved ? "PUT" : "DELETE",
+      token,
+    });
+  },
+
+  setNoteStudied(
+    noteId: string,
+    studied: boolean,
+    token: string
+  ): Promise<{ studied: boolean }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/studied`, {
+      method: studied ? "PUT" : "DELETE",
+      token,
+    });
+  },
+
+  recordNoteEvent(
+    noteId: string,
+    event: "view" | "source_click" | "read_complete"
+  ): Promise<{ recorded: boolean }> {
+    return requestJson(`/api/notes/id/${encodeURIComponent(noteId)}/event`, {
+      method: "POST",
+      body: JSON.stringify({ event }),
+    });
+  },
+
+  getAccountSummary(token: string, signal?: AbortSignal): Promise<AccountSummary> {
+    return requestJson("/api/account/summary", { token, signal, cache: "no-store" });
   },
 };
 

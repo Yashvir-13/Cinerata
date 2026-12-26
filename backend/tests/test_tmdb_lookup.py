@@ -203,6 +203,74 @@ class TestTmdbClient:
         assert by_name["Tony Leung"]["role"] == CreditRole.CAST.value
         assert by_name["Tony Leung"]["character_name"] == "Chow Mo-wan"
 
+    async def test_get_film_credits_prioritizes_key_roles_and_deduplicates(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={
+                    "crew": [
+                        {"id": 1, "name": "Stunt A", "job": "Stunts", "profile_path": None},
+                        {
+                            "id": 2,
+                            "name": "Set Dresser B",
+                            "job": "Set Dresser",
+                            "profile_path": None,
+                        },
+                        {
+                            "id": 3,
+                            "name": "Denis Villeneuve",
+                            "job": "Director",
+                            "profile_path": None,
+                        },
+                        {
+                            "id": 3,
+                            "name": "Denis Villeneuve",
+                            "job": "Co-Director",
+                            "profile_path": None,
+                        },
+                        {
+                            "id": 4,
+                            "name": "Greig Fraser",
+                            "job": "Director of Photography",
+                            "profile_path": None,
+                        },
+                        {"id": 5, "name": "Joe Walker", "job": "Editor", "profile_path": None},
+                        {
+                            "id": 6,
+                            "name": "Hans Zimmer",
+                            "job": "Original Music Composer",
+                            "profile_path": None,
+                        },
+                    ],
+                    "cast": [
+                        {
+                            "id": 7,
+                            "name": "Timothée Chalamet",
+                            "character": "Paul Atreides",
+                            "profile_path": None,
+                        }
+                    ],
+                },
+            )
+
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            client = TmdbLookupClient(api_key="test-key", http_client=http_client)
+            credits = await client.get_film_credits(438631)
+
+        names = [c["name"] for c in credits]
+        # Director, DP, Editor, Composer, Cast must all come before unmapped Stunts/Set Dresser.
+        assert names[:5] == [
+            "Denis Villeneuve",
+            "Greig Fraser",
+            "Joe Walker",
+            "Hans Zimmer",
+            "Timothée Chalamet",
+        ]
+        assert names.count("Denis Villeneuve") == 1
+        assert credits[0]["job_title"] == "Director"
+        assert set(names[5:]) == {"Stunt A", "Set Dresser B"}
+
 
 class TestMergedLookupService:
     async def test_merges_local_and_tmdb_films_without_duplicating_tmdb_id(

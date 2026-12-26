@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-hairline bg-bg py-10">
+    <footer className="overflow-x-clip border-t border-hairline bg-bg py-10">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-6 px-5 sm:px-8 lg:px-12">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-col gap-1 lg:flex-row lg:items-baseline lg:gap-5">
@@ -42,6 +42,18 @@ export function SiteFooter() {
             >
               Guide
             </Link>
+            <Link
+              href="/guide/standards"
+              className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
+            >
+              Standards
+            </Link>
+            <a
+              href="/feed.xml"
+              className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
+            >
+              RSS
+            </a>
           </nav>
         </div>
 

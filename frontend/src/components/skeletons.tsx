@@ -2,13 +2,13 @@ export function BrowseSkeleton() {
   return (
     <div className="pt-10" aria-busy="true" aria-label="Loading scene notes">
       {/* Featured lead skeleton */}
-      <div className="grid grid-cols-12 gap-8 border-b border-hairline pb-12 lg:gap-10">
-        <div className="col-span-12 lg:col-span-7">
+      <div className="grid grid-cols-1 gap-8 border-b border-hairline pb-12 lg:grid-cols-12 lg:gap-10">
+        <div className="lg:col-span-7">
           <div className="border border-hairline bg-mat p-2">
             <div className="editorial-skeleton aspect-[16/9] w-full" />
           </div>
         </div>
-        <div className="col-span-12 flex flex-col justify-between gap-6 pt-1 lg:col-span-5">
+        <div className="flex flex-col justify-between gap-6 pt-1 lg:col-span-5">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="editorial-skeleton h-4 w-24" />
@@ -59,8 +59,8 @@ export function NoteDetailSkeleton() {
         <div className="editorial-skeleton h-14 w-3/4" />
         <div className="editorial-skeleton h-5 w-1/2" />
       </div>
-      <div className="grid grid-cols-12 gap-10 pt-10">
-        <div className="col-span-12 space-y-6 lg:col-span-8">
+      <div className="grid grid-cols-1 gap-10 pt-10 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
           <div className="border border-hairline bg-mat p-3">
             <div className="editorial-skeleton aspect-[16/9] w-full" />
           </div>
@@ -71,7 +71,7 @@ export function NoteDetailSkeleton() {
             <div className="editorial-skeleton h-4 w-4/5" />
           </div>
         </div>
-        <aside className="col-span-12 lg:col-span-4">
+        <aside className="lg:col-span-4">
           <div className="border border-hairline bg-mat p-6 space-y-4">
             <div className="editorial-skeleton h-4 w-36" />
             {[0, 1, 2, 3, 4].map((row) => (

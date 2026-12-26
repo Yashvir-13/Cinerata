@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -31,6 +31,18 @@ class SceneNote(Base):
         CheckConstraint(
             f"submitted_by_kind IN ({_CONTRIBUTOR_VALUES})",
             name="submitted_by_kind_valid",
+        ),
+        CheckConstraint(
+            "intake_status IN ('queued', 'running', 'ready', 'failed')",
+            name="intake_status_valid",
+        ),
+        CheckConstraint(
+            "intake_stage IN ('queued', 'ingesting', 'drafting', 'verifying', 'done', 'failed')",
+            name="intake_stage_valid",
+        ),
+        CheckConstraint(
+            "draft_mode IS NULL OR draft_mode IN ('transcript', 'video_url')",
+            name="draft_mode_valid",
         ),
         Index("ix_scene_notes_department_status", "department", "status"),
     )
@@ -73,6 +85,28 @@ class SceneNote(Base):
     contributor_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Tracks which Supabase Auth user submitted the draft (owner OR curator may read drafts).
     created_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
+    # Durable async intake queue state (separate from editorial `status`).
+    intake_status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="ready", server_default="ready"
+    )
+    intake_stage: Mapped[str] = mapped_column(
+        Text, nullable=False, default="done", server_default="done"
+    )
+    intake_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    draft_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
+    caption_fallback_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    intake_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    intake_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    intake_finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    intake_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

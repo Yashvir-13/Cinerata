@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AlertCircle, Check, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "./ui/button";
-import { formatDepartment, msToMmss } from "@/lib/format";
+import { formatDepartment, mmssToMs, msToMmss } from "@/lib/format";
 import type { Department, DraftNotePayload, NoteDetail, QuoteItem } from "@/lib/types";
 
 const DEPARTMENTS: Department[] = [
@@ -249,11 +249,34 @@ export function DraftReviewPanel({
 
         {/* Quotes verification list */}
         <div className="border-t border-hairline pt-5">
-          <div className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-ink">
-            Source Quotes ({draft.quotes.length})
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
+              Source Quotes ({draft.quotes.length})
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                updateField("quotes", [
+                  ...draft.quotes,
+                  {
+                    quote: "",
+                    start_ms: 0,
+                    verified: false,
+                    speaker: null,
+                    speaker_role: null,
+                  },
+                ])
+              }
+              className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.06em] text-muted hover:text-ink cursor-pointer"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+              Add quote
+            </button>
           </div>
           {draft.quotes.length === 0 ? (
-            <p className="text-sm text-muted">No quotes attached to this draft.</p>
+            <p className="text-sm text-muted">
+              No quotes attached to this draft. Add verbatim lines and timestamps from the original source if available.
+            </p>
           ) : (
             <div className="space-y-3">
               {draft.quotes.map((q, idx) => (
@@ -271,9 +294,19 @@ export function DraftReviewPanel({
                       </span>
                     )}
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-muted tabular-nums">
-                        {msToMmss(q.start_ms)}
-                      </span>
+                      <input
+                        type="text"
+                        aria-label="Quote timestamp (MM:SS)"
+                        defaultValue={msToMmss(q.start_ms)}
+                        onBlur={(event) => {
+                          const parsed = mmssToMs(event.target.value);
+                          if (parsed !== null) {
+                            updateQuote(idx, { start_ms: parsed });
+                          }
+                        }}
+                        placeholder="00:00"
+                        className="w-16 border border-hairline bg-surface-bright px-1.5 py-0.5 text-center font-mono text-xs text-ink tabular-nums focus:border-ink focus:outline-none"
+                      />
                       <button
                         type="button"
                         onClick={() => removeQuote(idx)}

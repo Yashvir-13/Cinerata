@@ -12,6 +12,7 @@ export interface AuthSessionUser {
   displayName: string | null;
   // Role is always fetched from FastAPI GET /api/me (backed by Postgres profiles).
   role: UserRole;
+  verifiedPersonId: string | null;
   accessToken: string;
 }
 
@@ -36,10 +37,12 @@ const AuthContext = React.createContext<AuthContextValue | null>(null);
 async function hydrateFromSession(session: Session): Promise<AuthSessionUser> {
   // Always read role from the backend DB instead of trusting client user_metadata.
   let role: UserRole = "reader";
+  let verifiedPersonId: string | null = null;
   let resolvedEmail = session.user.email ?? "";
   try {
     const me = await api.getMe(session.access_token);
     role = me.role;
+    verifiedPersonId = me.verified_person_id ?? null;
     if (me.email) resolvedEmail = me.email;
   } catch {
     role = "reader";
@@ -55,6 +58,7 @@ async function hydrateFromSession(session: Session): Promise<AuthSessionUser> {
     email: resolvedEmail,
     displayName,
     role,
+    verifiedPersonId,
     accessToken: session.access_token,
   };
 }

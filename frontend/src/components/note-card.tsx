@@ -78,6 +78,11 @@ export function fromSearchResult(item: SearchResultItem): DisplayNoteItem {
     budget_tier: item.budget_tier,
     cover_url: item.cover_url ?? item.poster_url ?? null,
     cover_is_poster: item.cover_is_poster ?? false,
+    has_video: item.has_video ?? false,
+    has_comparison: item.has_comparison ?? false,
+    accent_light: item.accent_light ?? null,
+    accent_dark: item.accent_dark ?? null,
+    source_name: item.source_name ?? null,
     quote: item.quote,
     start_ms: item.start_ms,
   };
@@ -101,8 +106,8 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
   if (variant === "featured") {
     return (
       <article className="editorial-entry pb-12">
-        <Link href={href} className="group grid grid-cols-12 items-center gap-8 lg:gap-12">
-          <div className="col-span-12 lg:col-span-7">
+        <Link href={href} className="group grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+          <div className="min-w-0 lg:col-span-7">
             <EditorialImage
               src={note.cover_url}
               isPoster={note.cover_is_poster}
@@ -114,7 +119,7 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
             />
           </div>
 
-          <div className="col-span-12 flex flex-col gap-4 lg:col-span-5">
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] uppercase tracking-[0.08em] text-muted tabular-nums">
               {note.has_video && (
                 <span className="inline-flex items-center gap-1 text-accent">

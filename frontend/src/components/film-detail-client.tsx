@@ -35,7 +35,8 @@ export function FilmDetailClient({
     );
   }
 
-  if (filmQuery.error || !filmQuery.data) {
+  const isNotFound = filmQuery.error instanceof ApiError && filmQuery.error.status === 404;
+  if (isNotFound || (!filmQuery.error && !filmQuery.data)) {
     return (
       <div className="mx-auto max-w-[1280px] px-5 py-24 text-center sm:px-8 lg:px-12">
         <p className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
@@ -45,11 +46,29 @@ export function FilmDetailClient({
           Film not found.
         </h1>
         <Button asChild variant="outline">
-          <Link href="/">
+          <Link href="/films">
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Back to Browse
+            Back to Films
           </Link>
         </Button>
+      </div>
+    );
+  }
+
+  if (filmQuery.error || !filmQuery.data) {
+    return (
+      <div className="mx-auto max-w-[1280px] px-5 py-24 text-center sm:px-8 lg:px-12">
+        <h1 className="mb-4 font-display text-3xl font-medium text-ink">
+          Could not load this film right now.
+        </h1>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button type="button" variant="accent" onClick={() => void filmQuery.refetch()}>
+            Try again
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/films">Back to Films</Link>
+          </Button>
+        </div>
       </div>
     );
   }
@@ -106,13 +125,15 @@ export function FilmDetailClient({
             </Link>
           </div>
           <Button asChild variant="outline" size="sm">
-            <Link href="/submit">Add a note for this film</Link>
+            <Link href={`/submit?film=${encodeURIComponent(film.id)}`}>
+              Add a note for this film
+            </Link>
           </Button>
         </div>
       </header>
 
-      <div className="grid grid-cols-12 items-start gap-10 pt-10 lg:gap-12">
-        <section className="col-span-12 lg:col-span-8">
+      <div className="grid grid-cols-1 items-start gap-10 pt-10 lg:grid-cols-12 lg:gap-12">
+        <section className="min-w-0 lg:col-span-8">
           <h2 className="mb-5 font-mono text-xs uppercase tracking-[0.08em] text-muted">
             Scene Notes ({film.notes.length})
           </h2>
@@ -133,26 +154,20 @@ export function FilmDetailClient({
                 <li key={note.id}>
                   <Link
                     href={`/notes/${encodeURIComponent(note.slug)}`}
-                    className="group grid grid-cols-12 items-center gap-4 px-2 py-4 transition-colors hover:bg-mat"
+                    className="group flex items-center gap-4 px-2 py-4 transition-colors hover:bg-mat"
                   >
-                    {(note.cover_url || note.backdrop_url) && (
-                      <div className="col-span-4 aspect-[16/9] overflow-hidden bg-mat sm:col-span-3">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={note.backdrop_url || note.cover_url || ""}
+                    {(note.backdrop_url || note.cover_url) && (
+                      <div className="w-24 shrink-0 sm:w-32">
+                        <EditorialImage
+                          src={note.backdrop_url || note.cover_url}
+                          isPoster={!note.backdrop_url && Boolean(note.cover_is_poster)}
+                          aspectClass="aspect-[16/9]"
                           alt={`${film.title} — ${note.title}`}
-                          loading="lazy"
-                          className="block h-full w-full object-cover"
+                          filmTitle={film.title}
                         />
                       </div>
                     )}
-                    <div
-                      className={
-                        note.cover_url || note.backdrop_url
-                          ? "col-span-8 sm:col-span-9"
-                          : "col-span-12"
-                      }
-                    >
+                    <div className="min-w-0 flex-1">
                       <div className="mb-1 flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-muted">
                         <span className="text-accent">{formatDepartment(note.department)}</span>
                         {note.source_name && <span>· {note.source_name}</span>}
@@ -168,7 +183,7 @@ export function FilmDetailClient({
           )}
         </section>
 
-        <aside className="col-span-12 space-y-6 lg:col-span-4">
+        <aside className="min-w-0 space-y-6 lg:col-span-4">
           {(film.poster_url || film.cover_url) && (
             <EditorialImage
               src={film.poster_url || film.cover_url}

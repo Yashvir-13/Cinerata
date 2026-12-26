@@ -1,12 +1,17 @@
 """Tests for public YouTube caption URL extraction and timestamp formatting."""
 
+import httpx
 import pytest
 
 from app.services.transcription import UnreadableSourceError
 from app.services.youtube_captions import (
+    YouTubeCaptionsBlockedError,
     extract_youtube_video_id,
+    fetch_supadata_captions,
     fetch_youtube_captions,
+    fetch_youtube_oembed,
     format_timestamp_ms,
+    make_youtube_caption_fetcher,
 )
 
 
@@ -70,5 +75,72 @@ class TestFetchYoutubeCaptions:
             raise RuntimeError("captions disabled")
 
         monkeypatch.setattr("app.services.youtube_captions._fetch_sync", _boom)
-        with pytest.raises(UnreadableSourceError, match="Could not fetch captions"):
+        with pytest.raises(UnreadableSourceError, match="Could not fetch captions") as exc_info:
             await fetch_youtube_captions("https://youtu.be/abcDEF12345")
+        assert not isinstance(exc_info.value, YouTubeCaptionsBlockedError)
+
+    async def test_classifies_ip_blocked_exception_clearly(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        class IpBlocked(RuntimeError):
+            pass
+
+        def _blocked(video_id: str) -> str:
+            raise IpBlocked("blocked")
+
+        monkeypatch.setattr("app.services.youtube_captions._fetch_sync", _blocked)
+        with pytest.raises(YouTubeCaptionsBlockedError, match="YouTube blocked"):
+            await fetch_youtube_captions("https://youtu.be/blockedVID1")
+
+    async def test_supadata_formats_timestamped_segments_and_cache_reuses_result(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal calls
+            calls += 1
+            assert request.headers["x-api-key"] == "supa-key"
+            return httpx.Response(
+                200,
+                json={
+                    "content": [
+                        {"text": "We used sand screens.", "offset": 12_000},
+                        {"text": "Avoided blue spill.", "offset": 135_000},
+                    ]
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            text = await fetch_supadata_captions(
+                "https://www.youtube.com/watch?v=cacheVID123",
+                api_key="supa-key",
+                http_client=client,
+            )
+            assert text == "[00:12] We used sand screens.\n[02:15] Avoided blue spill."
+
+            cached_fetcher = make_youtube_caption_fetcher(
+                supadata_api_key="supa-key",
+                http_client=client,
+            )
+            first = await cached_fetcher("https://www.youtube.com/watch?v=cacheVID123")
+            second = await cached_fetcher("https://youtu.be/cacheVID123")
+
+        assert first == second
+        assert calls == 2
+
+    async def test_fetch_youtube_oembed_returns_title_and_author(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={"title": "Dune Sand Screen", "author_name": "Fame Focus"},
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            meta = await fetch_youtube_oembed(
+                "https://www.youtube.com/watch?v=D5H8Nfl-pGw",
+                http_client=client,
+            )
+        assert meta == {"title": "Dune Sand Screen", "author_name": "Fame Focus"}

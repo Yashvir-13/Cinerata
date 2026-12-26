@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { api } from "@/lib/api";
-import { isSafeHttpUrl } from "@/lib/format";
+import { isSafeHttpUrl, parseVideoEmbed } from "@/lib/format";
 import { queryKeys } from "@/lib/query-keys";
 import type { DraftNotePayload, NoteDetail } from "@/lib/types";
 
@@ -32,17 +32,38 @@ export function DraftDetailClient({ id }: { id: string }) {
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [publishedNote, setPublishedNote] = React.useState<NoteDetail | null>(null);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  // Prevent background polls or metadata refetches from wiping unsaved editor changes.
+  const isDirtyRef = React.useRef(false);
+  const hydratedVersionRef = React.useRef<string>("");
+  const pollStartRef = React.useRef<number | null>(null);
 
   const draftQuery = useQuery({
     queryKey: queryKeys.draft(id),
-    queryFn: ({ signal }) => api.getNoteDraft(id, user!.accessToken),
+    queryFn: ({ signal }) => api.getNoteDraft(id, user!.accessToken, signal),
     enabled: Boolean(user?.accessToken),
     staleTime: 0,
+    refetchInterval: (query) => {
+      const intake = query.state.data?.intake_status;
+      if (intake === "queued" || intake === "running") {
+        if (pollStartRef.current === null) pollStartRef.current = Date.now();
+        return Date.now() - pollStartRef.current > 30_000 ? 4000 : 2000;
+      }
+      pollStartRef.current = null;
+      return false;
+    },
   });
 
   React.useEffect(() => {
-    if (!draftQuery.data) return;
     const data = draftQuery.data;
+    if (!data) return;
+    const versionKey = `${data.intake_status ?? "ready"}|${data.intake_finished_at ?? ""}|${data.title}|${data.quotes.length}`;
+    if (isDirtyRef.current && hydratedVersionRef.current !== "") {
+      return;
+    }
+    if (hydratedVersionRef.current === versionKey && draft !== null) {
+      return;
+    }
+    hydratedVersionRef.current = versionKey;
     setDraft({
       title: data.title,
       department: data.department,
@@ -56,17 +77,34 @@ export function DraftDetailClient({ id }: { id: string }) {
       quotes: data.quotes,
     });
     setMismatchedQuotes(data.mismatched_quotes ?? []);
-  }, [draftQuery.data]);
+  }, [draftQuery.data, draft]);
 
-  const invalidateLists = () => {
+  const handleDraftChange = React.useCallback((next: DraftNotePayload) => {
+    isDirtyRef.current = true;
+    setDraft(next);
+  }, []);
+
+  const invalidateLists = (extraSlug?: string) => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.draft(id) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.myDrafts });
     void queryClient.invalidateQueries({ queryKey: queryKeys.reviewQueue() });
     void queryClient.invalidateQueries({ queryKey: queryKeys.departments });
     void queryClient.invalidateQueries({ queryKey: ["notes-infinite"] });
     void queryClient.invalidateQueries({ queryKey: ["notes"] });
+    void queryClient.invalidateQueries({ queryKey: ["search"] });
+    void queryClient.invalidateQueries({ queryKey: ["films-directory"] });
+    void queryClient.invalidateQueries({ queryKey: ["people-directory"] });
+    if (draftQuery.data?.film_id) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.film(draftQuery.data.film_id) });
+    }
     if (draftQuery.data?.slug) {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.noteDetail(draftQuery.data.slug),
+      });
+    }
+    if (extraSlug && extraSlug !== draftQuery.data?.slug) {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.noteDetail(extraSlug),
       });
     }
   };
@@ -75,10 +113,12 @@ export function DraftDetailClient({ id }: { id: string }) {
     mutationFn: (payload: DraftNotePayload) =>
       api.updateNote(id, payload, user!.accessToken),
     onSuccess: (res) => {
+      isDirtyRef.current = false;
+      hydratedVersionRef.current = "";
       setMismatchedQuotes(res.mismatched_quotes ?? []);
       setActionError(null);
       setStatusMessage("Changes saved.");
-      invalidateLists();
+      invalidateLists(res.slug);
       void draftQuery.refetch();
     },
     onError: (err) => {
@@ -119,10 +159,11 @@ export function DraftDetailClient({ id }: { id: string }) {
     mutationFn: (payload: DraftNotePayload) =>
       api.approveNote(id, payload, user!.accessToken),
     onSuccess: (published) => {
+      isDirtyRef.current = false;
       setActionError(null);
       setPublishedNote(published);
       setStatusMessage("Scene note approved and published.");
-      invalidateLists();
+      invalidateLists(published.slug);
     },
     onError: (err) => {
       setActionError(
@@ -146,8 +187,11 @@ export function DraftDetailClient({ id }: { id: string }) {
   const retryDraftMutation = useMutation({
     mutationFn: () => api.retryDraft(id, user!.accessToken),
     onSuccess: () => {
+      isDirtyRef.current = false;
+      hydratedVersionRef.current = "";
+      pollStartRef.current = Date.now();
       setActionError(null);
-      setStatusMessage("Draft regenerated from saved transcript.");
+      setStatusMessage("Queued a fresh draft run.");
       invalidateLists();
       void draftQuery.refetch();
     },
@@ -213,6 +257,23 @@ export function DraftDetailClient({ id }: { id: string }) {
   const isCurator =
     Boolean(record.can_publish) || user.role === "curator" || user.role === "admin";
   const canDelete = isCurator || record.status !== "published";
+  const isIntakeActive =
+    record.intake_status === "queued" || record.intake_status === "running";
+  const stageLabel =
+    record.intake_stage === "ingesting"
+      ? "Reading source..."
+      : record.intake_stage === "drafting"
+        ? "Drafting note..."
+        : record.intake_stage === "verifying"
+          ? "Checking quotes..."
+          : "Queued for drafting...";
+  const isYouTubeSource =
+    record.source_type === "url" &&
+    parseVideoEmbed(record.source_url)?.provider === "youtube";
+  const canRetryDraft =
+    !isIntakeActive &&
+    record.status === "draft" &&
+    (record.raw_transcript.trim().length > 0 || isYouTubeSource);
 
   const validateRequired = (payload: DraftNotePayload): boolean => {
     if (
@@ -281,6 +342,28 @@ export function DraftDetailClient({ id }: { id: string }) {
         </div>
       </header>
 
+      {record.intake_error && (
+        <div
+          role="alert"
+          className="mb-6 flex items-start gap-2.5 border border-danger bg-danger-bg px-4 py-3 text-sm text-danger-ink"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{record.intake_error}</span>
+        </div>
+      )}
+
+      {record.draft_mode === "video_url" && !record.intake_error && !isIntakeActive && (
+        <div
+          role="status"
+          className="mb-6 flex items-start gap-2.5 border border-check bg-check-bg px-4 py-3 text-sm text-check-ink"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Captions weren&apos;t available{record.caption_fallback_reason ? ` (${record.caption_fallback_reason})` : ""}, so this draft summarizes the video without auto-generated quotes. Add verified quotes and timestamps from the player before publishing.
+          </span>
+        </div>
+      )}
+
       {statusMessage && (
         <div
           role="status"
@@ -301,11 +384,11 @@ export function DraftDetailClient({ id }: { id: string }) {
         </div>
       )}
 
-      <div className="grid grid-cols-12 items-start gap-8">
-        <div className="col-span-12 lg:col-span-8">
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-8">
           <DraftReviewPanel
             draft={draft}
-            onChange={setDraft}
+            onChange={handleDraftChange}
             onApprove={() => {
               if (!validateRequired(draft)) return;
               approveMutation.mutate(draft);
@@ -317,13 +400,13 @@ export function DraftDetailClient({ id }: { id: string }) {
             }}
             isSaving={saveMutation.isPending}
             onSubmitForReview={
-              !isCurator && record.status === "draft"
+              !isCurator && record.status === "draft" && !isIntakeActive
                 ? () => submitReviewMutation.mutate()
                 : undefined
             }
             isSubmittingReview={submitReviewMutation.isPending}
-            isSubmitting={false}
-            submitStage={null}
+            isSubmitting={isIntakeActive}
+            submitStage={isIntakeActive ? stageLabel : null}
             isPublishing={approveMutation.isPending}
             error={null}
             publishedNote={publishedNote}
@@ -331,7 +414,7 @@ export function DraftDetailClient({ id }: { id: string }) {
           />
         </div>
 
-        <aside className="col-span-12 space-y-6 lg:col-span-4 lg:sticky lg:top-24">
+        <aside className="min-w-0 space-y-6 lg:col-span-4 lg:sticky lg:top-24">
           {record.raw_transcript && (
             <section className="border border-hairline bg-mat p-5">
               <h2 className="mb-3 border-b border-hairline pb-2.5 font-mono text-xs uppercase tracking-[0.08em] text-muted">
@@ -348,7 +431,7 @@ export function DraftDetailClient({ id }: { id: string }) {
               Actions
             </h2>
 
-            {record.status === "draft" && record.raw_transcript.trim().length > 0 && (
+            {canRetryDraft && (
               <Button
                 type="button"
                 variant="outline"

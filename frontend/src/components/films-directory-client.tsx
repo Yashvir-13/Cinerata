@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 const BUDGET_FILTERS: Array<{ value: BudgetTier | ""; label: string }> = [
   { value: "", label: "All" },
+  { value: "no_budget", label: "No Budget" },
   { value: "low", label: "Low Budget" },
   { value: "indie", label: "Indie" },
   { value: "studio", label: "Studio" },
@@ -110,6 +111,17 @@ export function FilmsDirectoryClient({
           {Array.from({ length: 4 }).map((_, idx) => (
             <div key={idx} className="editorial-skeleton aspect-[2/3] w-full" />
           ))}
+        </div>
+      ) : filmsQuery.error ? (
+        <div className="border-b border-hairline py-16 text-center">
+          <p className="mb-3 font-display text-2xl text-ink">Could not load films right now.</p>
+          <button
+            type="button"
+            onClick={() => void filmsQuery.refetch()}
+            className="border border-hairline px-4 py-2 font-mono text-xs uppercase tracking-[0.08em] text-ink hover:border-ink cursor-pointer"
+          >
+            Try again
+          </button>
         </div>
       ) : filtered.length === 0 ? (
         <div className="border-b border-hairline py-16 text-center">

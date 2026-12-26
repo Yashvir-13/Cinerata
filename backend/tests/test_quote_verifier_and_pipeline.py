@@ -26,6 +26,7 @@ from app.services.transcription import (
     TranscriptionUnavailableError,
     UnreadableSourceError,
 )
+from app.services.youtube_captions import YouTubeCaptionsBlockedError
 
 
 def _sample_draft(quotes: list[QuoteItem] | None = None) -> DraftNotePayload:
@@ -706,3 +707,108 @@ class TestIntakeGraph:
         assert result["status"] == NoteStatus.DRAFT
         assert result["raw_transcript"] == transcript
         assert "saved as a draft" in result["error_message"]
+
+    async def test_video_url_fallback_is_summary_only_and_sets_source_name(self) -> None:
+        traces: list[dict[str, Any]] = []
+
+        class _FakeVideoDrafter:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            async def draft_from_video_url(
+                self, *, source_url: str, trace_id: str | None = None
+            ) -> DraftNotePayload:
+                self.calls += 1
+                assert trace_id == "thread-yt-fallback"
+                assert "D5H8Nfl-pGw" in source_url
+                # Even if a model returns quotes, workflow must strip them in summary-only mode.
+                return _sample_draft(
+                    quotes=[
+                        QuoteItem(
+                            quote="We used sand screens.",
+                            start_ms=135_000,
+                            verified=True,
+                        )
+                    ]
+                )
+
+        async def _fake_oembed(url: str) -> dict[str, str]:
+            return {"title": "Dune Sand Screen", "author_name": "Fame Focus"}
+
+        transcriber = _FakeTranscriber(
+            error=YouTubeCaptionsBlockedError(
+                "YouTube blocked automatic caption access.",
+                reason="YouTube blocked automatic caption access.",
+            )
+        )
+        drafter = _FakeDrafter(drafts=[])
+        video_drafter = _FakeVideoDrafter()
+        graph = build_intake_graph(
+            IntakeDeps(
+                transcriber=transcriber,
+                drafter=drafter,
+                video_drafter=video_drafter,
+                metadata_fetcher=_fake_oembed,
+                trace_callback=traces.append,
+            ),
+            checkpointer=MemorySaver(),
+        )
+        config: Any = {"configurable": {"thread_id": "thread-yt-fallback"}}
+
+        paused = await graph.ainvoke(
+            {
+                "source_type": SourceType.URL,
+                "source_url": "https://www.youtube.com/watch?v=D5H8Nfl-pGw",
+                "trace_id": "thread-yt-fallback",
+            },
+            config=config,
+        )
+
+        assert "__interrupt__" in paused
+        assert paused["status"] == NoteStatus.IN_REVIEW
+        assert paused["draft_mode"] == "video_url"
+        assert paused["caption_fallback_reason"] == "YouTube blocked automatic caption access."
+        assert paused["source_name"] == "Fame Focus"
+        assert paused["draft"].source_name == "Fame Focus"
+        assert paused["draft"].quotes == []
+        assert paused["mismatched_quotes"] == []
+        assert video_drafter.calls == 1
+        assert drafter.calls == 0
+        assert any(t["name"] == "ingest_source" and t["level"] == "WARNING" for t in traces)
+        assert any(t["name"] == "verify_quotes" and t["mode"] == "video_url" for t in traces)
+
+    async def test_video_url_drafter_sends_system_instruction_and_strips_quotes(self) -> None:
+        seen_body: dict[str, Any] = {}
+        draft_payload = _sample_draft(
+            quotes=[
+                QuoteItem(
+                    quote="Sand screens match the light.",
+                    start_ms=135_000,
+                    verified=True,
+                )
+            ]
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_body.update(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(
+                200,
+                json={
+                    "modelVersion": "gemini-3.5-flash-lite",
+                    "candidates": [
+                        {"content": {"parts": [{"text": draft_payload.model_dump_json()}]}}
+                    ],
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            drafter = GeminiNoteDrafter(api_key="gem-secret", http_client=client)
+            result = await drafter.draft_from_video_url(
+                source_url="https://www.youtube.com/watch?v=D5H8Nfl-pGw",
+                trace_id="t-1",
+            )
+
+        assert "systemInstruction" in seen_body
+        parts = seen_body["contents"][0]["parts"]
+        assert parts[0]["fileData"]["fileUri"] == "https://www.youtube.com/watch?v=D5H8Nfl-pGw"
+        assert result.quotes == []

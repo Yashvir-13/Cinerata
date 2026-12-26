@@ -22,8 +22,10 @@ import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/", label: "Browse", match: (p: string) => p === "/" || p.startsWith("/notes/") },
-  { href: "/submit", label: "Submit", match: (p: string) => p.startsWith("/submit") },
+  { href: "/films", label: "Films", match: (p: string) => p.startsWith("/films") },
+  { href: "/people", label: "Crew", match: (p: string) => p.startsWith("/people") },
   { href: "/guide", label: "Guide", match: (p: string) => p.startsWith("/guide") },
+  { href: "/submit", label: "Submit", match: (p: string) => p.startsWith("/submit") },
 ];
 
 export function SiteHeader() {

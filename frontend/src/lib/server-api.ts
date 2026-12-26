@@ -16,10 +16,14 @@ function getServerApiUrl(): string {
   return (configured || DEFAULT_API_URL).replace(/\/+$/, "");
 }
 
-async function serverGetJson<T>(path: string, revalidate = 60): Promise<T | null> {
+async function serverGetJson<T>(
+  path: string,
+  revalidate = 60,
+  tags: string[] = []
+): Promise<T | null> {
   try {
     const response = await fetch(`${getServerApiUrl()}${path}`, {
-      next: { revalidate },
+      next: { revalidate, tags },
     });
     if (!response.ok) return null;
     return (await response.json()) as T;
@@ -32,7 +36,10 @@ async function serverGetJson<T>(path: string, revalidate = 60): Promise<T | null
 export async function fetchServerDepartments(): Promise<
   Partial<Record<Department, number>> | null
 > {
-  return serverGetJson<Partial<Record<Department, number>>>("/api/departments", 120);
+  return serverGetJson<Partial<Record<Department, number>>>("/api/departments", 120, [
+    "departments",
+    "notes",
+  ]);
 }
 
 export async function fetchServerNotes(params: {
@@ -51,25 +58,34 @@ export async function fetchServerNotes(params: {
   if (params.limit != null) query.set("limit", String(params.limit));
   if (params.offset != null) query.set("offset", String(params.offset));
   const qs = query.toString();
-  return serverGetJson<NoteSummary[]>(`/api/notes${qs ? `?${qs}` : ""}`, 60);
+  return serverGetJson<NoteSummary[]>(`/api/notes${qs ? `?${qs}` : ""}`, 60, ["notes"]);
 }
 
 export async function fetchServerNoteBySlug(slug: string): Promise<NoteDetail | null> {
-  return serverGetJson<NoteDetail>(`/api/notes/${encodeURIComponent(slug)}`, 60);
+  return serverGetJson<NoteDetail>(`/api/notes/${encodeURIComponent(slug)}`, 60, [
+    "notes",
+    `note:${slug}`,
+  ]);
 }
 
 export async function fetchServerFilms(): Promise<FilmDirectoryItem[] | null> {
-  return serverGetJson<FilmDirectoryItem[]>("/api/films", 120);
+  return serverGetJson<FilmDirectoryItem[]>("/api/films", 120, ["films"]);
 }
 
 export async function fetchServerPeople(): Promise<PersonDirectoryItem[] | null> {
-  return serverGetJson<PersonDirectoryItem[]>("/api/people", 120);
+  return serverGetJson<PersonDirectoryItem[]>("/api/people", 120, ["people"]);
 }
 
 export async function fetchServerFilm(id: string): Promise<FilmDetail | null> {
-  return serverGetJson<FilmDetail>(`/api/films/${encodeURIComponent(id)}`, 120);
+  return serverGetJson<FilmDetail>(`/api/films/${encodeURIComponent(id)}`, 120, [
+    "films",
+    `film:${id}`,
+  ]);
 }
 
 export async function fetchServerPerson(id: string): Promise<PersonDetail | null> {
-  return serverGetJson<PersonDetail>(`/api/people/${encodeURIComponent(id)}`, 120);
+  return serverGetJson<PersonDetail>(`/api/people/${encodeURIComponent(id)}`, 120, [
+    "people",
+    `person:${id}`,
+  ]);
 }

@@ -34,6 +34,17 @@ class DrafterProtocol(Protocol):
     ) -> DraftNotePayload: ...
 
 
+class VideoUrlDrafterProtocol(Protocol):
+    """Drafts a Scene Note directly from a public YouTube URL when captions are blocked."""
+
+    async def draft_from_video_url(
+        self,
+        *,
+        source_url: str,
+        trace_id: str | None = None,
+    ) -> DraftNotePayload: ...
+
+
 class EmbedderProtocol(Protocol):
     """Turns text into a float vector for meaning-based search."""
 

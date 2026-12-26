@@ -27,7 +27,7 @@ async def search_scene_notes(
     services: AppServices = Depends(get_services),  # noqa: B008
 ) -> SearchResponse:
     """Run hybrid keyword + vector search with honest empty refusal."""
-    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=120"
+    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=30, stale-while-revalidate=60"
     return await hybrid_search(
         session,
         services.embedder,

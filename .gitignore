@@ -2,6 +2,7 @@
 # Environment & secrets
 # =========================
 .env
+.env.*
 .env.local
 .env.*.local
 *.env
@@ -46,6 +47,7 @@ htmlcov/
 # =========================
 node_modules/
 .next/
+.next-verify*/
 out/
 .turbo/
 .vercel/

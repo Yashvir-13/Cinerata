@@ -96,6 +96,8 @@ class NoteDetailOut(BaseModel):
     source_url: str | None = None
     source_name: str | None = None
     diagram_key: str | None = None
+    draft_mode: str | None = None
+    caption_fallback_reason: str | None = None
     status: NoteStatus
     submitted_by_kind: ContributorKind = ContributorKind.COMMUNITY
     submitted_by_name: str | None = None

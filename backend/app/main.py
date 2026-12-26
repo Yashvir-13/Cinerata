@@ -21,7 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import build_default_services
-from app.api.routes import lookup, notes, search, uploads
+from app.api.routes import community, lookup, notes, search, uploads
 from app.config import get_settings
 from app.db.session import get_db_session
 
@@ -61,9 +61,11 @@ async def _init_postgres_checkpointer(
 
         # prepare_threshold=0 keeps psycopg compatible with PgBouncer/Supabase poolers;
         # row_factory=dict_row is required by AsyncPostgresSaver.
+        # Set min_size explicitly: psycopg_pool defaults min_size=4, which fails if max_size<4.
         pool: AsyncConnectionPool[AsyncConnection[dict[str, Any]]] = AsyncConnectionPool(
             conninfo=dsn,
-            max_size=4,
+            min_size=1,
+            max_size=2,
             open=False,
             kwargs={
                 "autocommit": True,
@@ -90,11 +92,15 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as stack:
         http_client = await stack.enter_async_context(httpx.AsyncClient())
         checkpointer = await _init_postgres_checkpointer(settings.database_url, stack)
-        app.state.services = build_default_services(
+        services = build_default_services(
             settings,
             http_client,
             checkpointer=checkpointer,
         )
+        app.state.services = services
+        if services.intake_worker is not None:
+            await services.intake_worker.start()
+            stack.push_async_callback(services.intake_worker.stop)
         yield
 
 
@@ -113,6 +119,8 @@ def create_app() -> FastAPI:
 
     _PRIVATE_PREFIXES = (
         "/api/me",
+        "/api/account",
+        "/api/corrections",
         "/api/queue",
         "/api/submissions",
         "/api/uploads",
@@ -165,6 +173,7 @@ def create_app() -> FastAPI:
     app.include_router(lookup.router)
     app.include_router(uploads.router)
     app.include_router(notes.router)
+    app.include_router(community.router)
     app.include_router(search.router)
     return app
 

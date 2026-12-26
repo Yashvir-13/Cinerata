@@ -70,6 +70,67 @@ _JOB_TO_ROLE: dict[str, CreditRole] = {
 }
 
 
+# Lower number = higher priority when auto-filling film credits on Submit.
+_EXACT_JOB_PRIORITY: dict[str, int] = {
+    "director": 0,
+    "co-director": 1,
+    "screenplay": 2,
+    "writer": 2,
+    "story": 3,
+    "director of photography": 4,
+    "cinematographer": 4,
+    "editor": 5,
+    "film editor": 5,
+    "original music composer": 6,
+    "composer": 6,
+    "production design": 7,
+    "sound designer": 8,
+    "supervising sound editor": 8,
+    "production sound mixer": 9,
+    "visual effects supervisor": 10,
+    "vfx supervisor": 10,
+    "costume design": 11,
+    "costume designer": 11,
+    "colorist": 12,
+    "digital intermediate colorist": 12,
+    "producer": 13,
+    "gaffer": 14,
+    "camera operator": 15,
+    "music supervisor": 16,
+    "re-recording mixer": 17,
+    "first assistant director": 25,
+    "assistant director": 26,
+    "assistant editor": 27,
+}
+
+_ROLE_FALLBACK_PRIORITY: dict[CreditRole, int] = {
+    CreditRole.DIRECTOR: 18,
+    CreditRole.WRITER: 19,
+    CreditRole.CINEMATOGRAPHER: 20,
+    CreditRole.EDITOR: 21,
+    CreditRole.COMPOSER: 22,
+    CreditRole.PRODUCTION_DESIGN: 23,
+    CreditRole.SOUND: 24,
+    CreditRole.VFX: 24,
+    CreditRole.COSTUME: 28,
+    CreditRole.COLORIST: 28,
+    CreditRole.PRODUCER: 29,
+    CreditRole.LIGHTING: 30,
+    CreditRole.CAMERA: 31,
+    CreditRole.CAST: 40,
+    CreditRole.OTHER: 90,
+}
+
+
+def _credit_sort_key(item: dict[str, Any], original_index: int) -> tuple[int, int]:
+    job = str(item.get("job_title") or "").strip().lower()
+    role = CreditRole(str(item.get("role") or CreditRole.OTHER.value))
+    if role == CreditRole.CAST:
+        return (_ROLE_FALLBACK_PRIORITY[CreditRole.CAST], original_index)
+    priority = _EXACT_JOB_PRIORITY.get(job, _ROLE_FALLBACK_PRIORITY.get(role, 90))
+    return (priority, original_index)
+
+
 class TmdbUnavailableError(RuntimeError):
     """Raised when TMDB fails after bounded retries or returns a fatal HTTP error."""
 
@@ -206,32 +267,48 @@ class TmdbLookupClient:
             return cached
 
         payload = await self._get_json(f"/movie/{tmdb_id}/credits")
-        items: list[dict[str, Any]] = []
+        raw_items: list[tuple[tuple[int, int], dict[str, Any]]] = []
 
-        for member in payload.get("crew", []):
+        for idx, member in enumerate(payload.get("crew", [])):
             job = str(member.get("job") or "")
-            items.append(
-                {
-                    "tmdb_person_id": member.get("id"),
-                    "name": member.get("name") or "",
-                    "role": map_tmdb_job_to_role(job).value,
-                    "job_title": job or None,
-                    "character_name": None,
-                    "profile_url": _image_url(member.get("profile_path"), "w185"),
-                }
-            )
+            item: dict[str, Any] = {
+                "tmdb_person_id": member.get("id"),
+                "name": member.get("name") or "",
+                "role": map_tmdb_job_to_role(job).value,
+                "job_title": job or None,
+                "character_name": None,
+                "profile_url": _image_url(member.get("profile_path"), "w185"),
+            }
+            raw_items.append((_credit_sort_key(item, idx), item))
 
-        for member in payload.get("cast", [])[:25]:
-            items.append(
-                {
-                    "tmdb_person_id": member.get("id"),
-                    "name": member.get("name") or "",
-                    "role": CreditRole.CAST.value,
-                    "job_title": "Cast",
-                    "character_name": member.get("character"),
-                    "profile_url": _image_url(member.get("profile_path"), "w185"),
-                }
+        for idx, member in enumerate(payload.get("cast", [])[:25]):
+            item = {
+                "tmdb_person_id": member.get("id"),
+                "name": member.get("name") or "",
+                "role": CreditRole.CAST.value,
+                "job_title": "Cast",
+                "character_name": member.get("character"),
+                "profile_url": _image_url(member.get("profile_path"), "w185"),
+            }
+            raw_items.append((_credit_sort_key(item, idx), item))
+
+        # Sort key department heads first, then billed cast, then unmapped crew last.
+        raw_items.sort(key=lambda pair: pair[0])
+
+        # Deduplicate repeated (person, role) entries while keeping the highest-priority job title.
+        items: list[dict[str, Any]] = []
+        seen_keys: set[tuple[str, str]] = set()
+        for _, item in raw_items:
+            person_key = (
+                f"id:{item['tmdb_person_id']}"
+                if item.get("tmdb_person_id") is not None
+                else f"name:{str(item.get('name') or '').strip().lower()}"
             )
+            dedupe_key = (person_key, str(item["role"]))
+            if dedupe_key in seen_keys:
+                continue
+            seen_keys.add(dedupe_key)
+            items.append(item)
 
         self._set_cached(cache_key, items)
         return items

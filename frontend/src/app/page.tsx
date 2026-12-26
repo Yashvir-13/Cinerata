@@ -7,7 +7,7 @@ import { fetchServerDepartments, fetchServerNotes } from "@/lib/server-api";
 export default async function HomePage() {
   const [initialDepartments, initialNotes] = await Promise.all([
     fetchServerDepartments(),
-    fetchServerNotes({ sort: "newest", limit: 12, offset: 0 }),
+    fetchServerNotes({ sort: "newest", limit: 24, offset: 0 }),
   ]);
 
   return (

@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Plus, Trash2, Upload } from "lucide-react";
 
 import { useAuth } from "./auth-provider";
@@ -13,6 +14,7 @@ import { Button } from "./ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { api, uploadFileWithProgress } from "@/lib/api";
 import { formatCreditRole } from "@/lib/format";
+import { queryKeys } from "@/lib/query-keys";
 import type {
   BudgetTier,
   ContributorKind,
@@ -22,7 +24,6 @@ import type {
   FilmInput,
   FilmLookupItem,
   MediaItem,
-  NoteDetail,
   SourceType,
 } from "@/lib/types";
 
@@ -46,8 +47,11 @@ const CREDIT_ROLES: CreditRole[] = [
 
 export function SubmitStudioClient() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { user, loading: authLoading } = useAuth();
   const authToken = user?.accessToken ?? null;
+  const prefillFilmId = searchParams.get("film");
 
   const [sourceType, setSourceType] = React.useState<SourceType>("url");
   const [sourceUrl, setSourceUrl] = React.useState("");
@@ -73,14 +77,41 @@ export function SubmitStudioClient() {
 
   const [formError, setFormError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [submitStage, setSubmitStage] = React.useState<string | null>(null);
-  const [draftId, setDraftId] = React.useState<string | null>(null);
-  const [draft, setDraft] = React.useState<DraftNotePayload | null>(null);
-  const [mismatchedQuotes, setMismatchedQuotes] = React.useState<string[]>([]);
-  const [draftSavedMessage, setDraftSavedMessage] = React.useState<string | null>(null);
-  const [isPublishing, setIsPublishing] = React.useState(false);
-  const [publishError, setPublishError] = React.useState<string | null>(null);
-  const [publishedNote, setPublishedNote] = React.useState<NoteDetail | null>(null);
+
+  React.useEffect(() => {
+    if (!prefillFilmId) return;
+    let active = true;
+    api
+      .getFilm(prefillFilmId)
+      .then((loaded) => {
+        if (!active) return;
+        setFilm({
+          title: loaded.title,
+          year: loaded.year,
+          tmdb_id: loaded.tmdb_id,
+          poster_url: loaded.poster_url,
+          budget_tier: loaded.budget_tier,
+        });
+        if (loaded.credits.length > 0) {
+          setCredits(
+            loaded.credits.slice(0, 10).map((c) => ({
+              name: c.name,
+              role: c.role,
+              job_title: c.job_title,
+              character_name: c.character_name,
+              person_id: c.person_id,
+            }))
+          );
+          setCreditsNote(`Pre-filled from ${loaded.title}.`);
+        }
+      })
+      .catch(() => {
+        // Ignore invalid ?film= ids silently.
+      });
+    return () => {
+      active = false;
+    };
+  }, [prefillFilmId]);
 
   const handleSelectFilm = async (selected: FilmLookupItem) => {
     setFilm((prev) => ({
@@ -97,8 +128,13 @@ export function SubmitStudioClient() {
       try {
         const res = await api.getFilmCredits(selected.tmdb_id);
         if (res.items.length > 0) {
-          setCredits(res.items.slice(0, 8));
-          setCreditsNote(`Added ${Math.min(8, res.items.length)} suggested credits from TMDB.`);
+          // Backend returns department heads first, then billed cast, then unmapped crew.
+          // Pick key roles and leads (up to 10) instead of filling slots with unmapped crew.
+          const keyCrewAndCast = res.items.filter((item) => item.role !== "other");
+          const pool = keyCrewAndCast.length > 0 ? keyCrewAndCast : res.items;
+          const selectedCredits = pool.slice(0, 10);
+          setCredits(selectedCredits);
+          setCreditsNote(`Added ${selectedCredits.length} suggested credits from TMDB.`);
         } else if (res.source_warning) {
           setCreditsNote(res.source_warning);
         }
@@ -153,9 +189,6 @@ export function SubmitStudioClient() {
   const handleCreateDraft = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError(null);
-    setPublishError(null);
-    setPublishedNote(null);
-    setDraftSavedMessage(null);
 
     if (!film.title.trim()) {
       setFormError("Please choose a film or add an unlisted film title.");
@@ -175,15 +208,6 @@ export function SubmitStudioClient() {
     }
 
     setIsSubmitting(true);
-    setSubmitStage("Reading source...");
-    const stageTimer1 = window.setTimeout(
-      () => setSubmitStage("Drafting note..."),
-      900
-    );
-    const stageTimer2 = window.setTimeout(
-      () => setSubmitStage("Checking quotes..."),
-      2100
-    );
 
     try {
       const cleanCredits = credits
@@ -212,50 +236,19 @@ export function SubmitStudioClient() {
         authToken
       );
 
-      setDraftId(response.id);
-      setMismatchedQuotes(response.mismatched_quotes ?? []);
-      // Redirect to the persistent draft URL so refreshing never loses work.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myDrafts });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.reviewQueue() });
+      // Redirect immediately to the persistent draft URL where live background status polls.
       router.push(`/drafts/${encodeURIComponent(response.id)}`);
       return;
     } catch (err) {
       setFormError(
         err instanceof Error
           ? err.message
-          : "Could not draft this scene note right now. Please try again."
+          : "Could not submit this scene note right now. Please try again."
       );
     } finally {
-      window.clearTimeout(stageTimer1);
-      window.clearTimeout(stageTimer2);
       setIsSubmitting(false);
-      setSubmitStage(null);
-    }
-  };
-
-  const handleApprove = async () => {
-    if (!draftId || !draft) return;
-    if (
-      !draft.title.trim() ||
-      !draft.problem.trim() ||
-      !draft.fix.trim()
-    ) {
-      setPublishError(
-        "Title, Problem, and How We Fixed It must be filled in before publishing."
-      );
-      return;
-    }
-    setPublishError(null);
-    setIsPublishing(true);
-    try {
-      const published = await api.approveNote(draftId, draft, authToken);
-      setPublishedNote(published);
-    } catch (err) {
-      setPublishError(
-        err instanceof Error
-          ? err.message
-          : "Could not publish this note. Please check your sign-in permissions."
-      );
-    } finally {
-      setIsPublishing(false);
     }
   };
 
@@ -327,8 +320,8 @@ export function SubmitStudioClient() {
       )}
 
       {/* Split studio */}
-      <div className="grid grid-cols-12 items-start gap-8 pt-10 lg:gap-10">
-        <div className="col-span-12 space-y-8 lg:col-span-6">
+      <div className="grid grid-cols-1 items-start gap-8 pt-10 lg:grid-cols-12 lg:gap-10">
+        <div className="min-w-0 space-y-8 lg:col-span-6">
           <form id="submit-studio-form" onSubmit={handleCreateDraft} className="space-y-8">
             <section className="border border-hairline bg-mat p-5 sm:p-6">
               <div className="mb-5 flex items-center justify-between border-b border-hairline pb-4">
@@ -373,6 +366,16 @@ export function SubmitStudioClient() {
                       placeholder="https://www.youtube.com/watch?v=..."
                       className="w-full border border-hairline bg-surface-bright px-3 py-2.5 font-mono text-xs text-ink placeholder:text-muted focus:border-ink focus:outline-none"
                     />
+                    <p className="mt-2 text-xs leading-relaxed text-muted">
+                      Best results come from primary filmmaker interviews, Q&amp;As, or audio commentaries — avoid third-party explainer essays.{" "}
+                      <Link
+                        href="/guide/standards"
+                        className="text-ink underline decoration-hairline underline-offset-4 hover:decoration-accent"
+                      >
+                        Editorial standards
+                      </Link>
+                      .
+                    </p>
                   </TabsContent>
 
                   <TabsContent value="audio">
@@ -708,23 +711,22 @@ export function SubmitStudioClient() {
             className="w-full dark:bg-accent dark:text-on-accent dark:hover:opacity-90"
             disabled={isSubmitting}
           >
-            {isSubmitting ? submitStage || "Drafting..." : "Create Draft for Review"}
+            {isSubmitting ? "Queueing draft..." : "Create Draft for Review"}
           </Button>
         </div>
 
-        {/* Right column: Draft Review Panel */}
-        <div className="col-span-12 lg:col-span-6 lg:sticky lg:top-24">
+        {/* Right column: Live Intake Preview Placeholder */}
+        <div className="min-w-0 lg:col-span-6 lg:sticky lg:top-24">
           <DraftReviewPanel
-            draft={draft}
-            onChange={setDraft}
-            onApprove={handleApprove}
+            draft={null}
+            onChange={() => undefined}
+            onApprove={() => undefined}
             isSubmitting={isSubmitting}
-            submitStage={submitStage}
-            isPublishing={isPublishing}
-            error={publishError}
-            publishedNote={publishedNote}
-            mismatchedQuotes={mismatchedQuotes}
-            draftSavedMessage={draftSavedMessage}
+            submitStage={isSubmitting ? "Saving and queueing draft..." : null}
+            isPublishing={false}
+            error={null}
+            publishedNote={null}
+            mismatchedQuotes={[]}
           />
         </div>
       </div>

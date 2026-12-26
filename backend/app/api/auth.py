@@ -116,6 +116,23 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
 
 
+async def get_optional_user(
+    authorization: str | None = Header(default=None),
+    services: AppServices = Depends(get_services),  # noqa: B008
+) -> AuthUser | None:
+    """Return AuthUser when a valid bearer token is supplied, otherwise None."""
+    if not authorization:
+        return None
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return None
+    try:
+        user: AuthUser = services.jwt_verifier.verify_token(token.strip())
+        return user
+    except AuthError:
+        return None
+
+
 async def require_curator(
     user: AuthUser = Depends(get_current_user),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
