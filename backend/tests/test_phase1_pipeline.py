@@ -50,7 +50,7 @@ def _auth(sub: str = "curator-p1") -> dict[str, str]:
 def test_postgres_tag_filter_compiles_array_contains_not_like() -> None:
     tag_array = literal(["vfx"], type_=ARRAY(Text()))
     stmt = select(SceneNote.id).where(SceneNote.tags.op("@>", return_type=Boolean())(tag_array))
-    compiled = str(stmt.compile(dialect=postgresql.dialect()))
+    compiled = str(stmt.compile(dialect=postgresql.dialect()))  # type: ignore[no-untyped-call]
     assert "scene_notes.tags @>" in compiled
     assert "LIKE" not in compiled.upper()
 

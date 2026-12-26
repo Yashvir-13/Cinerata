@@ -7,10 +7,10 @@ import { SiteHeader } from "@/components/site-header";
 
 import "./globals.css";
 
+// Use variable fonts directly (no weight array) to avoid duplicate font URLs in next/font.
 const newsreader = Newsreader({
   subsets: ["latin"],
   variable: "--font-newsreader",
-  weight: ["400", "500", "600"],
   style: ["normal", "italic"],
   display: "swap",
 });
@@ -18,14 +18,12 @@ const newsreader = Newsreader({
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
-  weight: ["400", "500", "600"],
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
-  weight: ["400", "500", "600"],
   display: "swap",
 });
 
