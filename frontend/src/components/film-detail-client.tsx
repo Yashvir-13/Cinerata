@@ -73,17 +73,15 @@ export function FilmDetailClient({
         </div>
 
         {heroBackdrop && (
-          <div className="mb-7 border border-hairline bg-mat p-2 sm:p-3">
-            <div className="aspect-[16/9] w-full overflow-hidden bg-surface-high">
-              {/* Native 16:9 TMDB backdrop displayed unaltered */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={heroBackdrop}
-                alt={`${film.title} backdrop`}
-                fetchPriority="high"
-                className="block h-full w-full object-cover"
-              />
-            </div>
+          <div className="mb-8 aspect-[16/9] w-full overflow-hidden bg-mat">
+            {/* Native 16:9 TMDB backdrop displayed unaltered and edge-to-edge */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={heroBackdrop}
+              alt={`${film.title} backdrop`}
+              fetchPriority="high"
+              className="block h-full w-full object-cover"
+            />
           </div>
         )}
 
@@ -138,16 +136,14 @@ export function FilmDetailClient({
                     className="group grid grid-cols-12 items-center gap-4 px-2 py-4 transition-colors hover:bg-mat"
                   >
                     {(note.cover_url || note.backdrop_url) && (
-                      <div className="col-span-4 border border-hairline bg-mat p-1 sm:col-span-3">
-                        <div className="aspect-[16/9] w-full overflow-hidden bg-surface-high">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={note.backdrop_url || note.cover_url || ""}
-                            alt={`${film.title} — ${note.title}`}
-                            loading="lazy"
-                            className="block h-full w-full object-cover"
-                          />
-                        </div>
+                      <div className="col-span-4 aspect-[16/9] overflow-hidden bg-mat sm:col-span-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={note.backdrop_url || note.cover_url || ""}
+                          alt={`${film.title} — ${note.title}`}
+                          loading="lazy"
+                          className="block h-full w-full object-cover"
+                        />
                       </div>
                     )}
                     <div
@@ -184,8 +180,8 @@ export function FilmDetailClient({
           )}
 
           {film.credits.length > 0 && (
-            <section className="border border-hairline bg-mat p-5">
-              <h2 className="mb-3 border-b border-hairline pb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
+            <section className="border-t border-hairline pt-5">
+              <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.09em] text-muted">
                 Credits
               </h2>
               <ul className="space-y-2.5 text-sm">

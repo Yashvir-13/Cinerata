@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { useTheme } from "next-themes";
 import { AlertCircle, ArrowLeft, ArrowRight, Check, Copy, Link2 } from "lucide-react";
 
 import { BeforeAfterSlider } from "./before-after-slider";
@@ -59,44 +60,49 @@ function QuoteBlock({
     <blockquote
       className={
         item.verified
-          ? "border-l-2 border-accent py-1 pl-5"
+          ? "border-l-2 border-[var(--note-accent,var(--accent))] py-1 pl-5"
           : "border-l-2 border-check py-1 pl-5"
       }
     >
-      <p className="mb-2.5 font-display text-[1.25rem] italic leading-[1.55] text-ink">
+      <p className="mb-3 font-display text-[1.28rem] italic leading-[1.52] text-ink">
         &ldquo;{item.quote}&rdquo;
       </p>
-      <footer className="flex flex-wrap items-center gap-x-3 gap-y-1.5 font-mono text-xs uppercase tracking-[0.06em] text-muted tabular-nums">
-        {attribution && <span className="text-ink">{attribution}</span>}
-        {item.start_ms > 0 && (
-          <button
-            type="button"
-            onClick={() => onJump(item.start_ms)}
-            className="text-accent underline decoration-accent underline-offset-4 hover:opacity-80 cursor-pointer"
-          >
-            [{msToMmss(item.start_ms)}]
-          </button>
-        )}
-        {item.verified ? (
-          <span className="inline-flex items-center gap-1 bg-verified-bg px-1.5 py-0.5 text-[11px] text-verified-ink">
-            <Check className="h-3 w-3" aria-hidden="true" />
-            Verified quote
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 bg-check-bg px-1.5 py-0.5 text-[11px] text-check-ink">
-            <AlertCircle className="h-3 w-3" aria-hidden="true" />
-            Needs check
-          </span>
-        )}
+      <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 font-mono text-[11px] uppercase tracking-[0.07em] text-muted tabular-nums sm:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          {attribution && <span className="text-ink/85">{attribution}</span>}
+          {item.start_ms > 0 && (
+            <button
+              type="button"
+              onClick={() => onJump(item.start_ms)}
+              className="text-[var(--note-accent,var(--accent))] underline decoration-[var(--note-accent,var(--accent))] underline-offset-4 hover:opacity-75 cursor-pointer"
+            >
+              {msToMmss(item.start_ms)}
+            </button>
+          )}
+          {item.verified ? (
+            <span
+              title="Checked against original source"
+              aria-label="Verified against original source"
+              className="inline-flex items-center text-muted/75"
+            >
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-check-ink">
+              <AlertCircle className="h-3 w-3" aria-hidden="true" />
+              Needs check
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => void handleCopyQuote()}
           aria-label="Copy quote with attribution"
-          className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted transition-colors hover:text-ink cursor-pointer"
+          className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted transition-colors hover:text-ink cursor-pointer whitespace-nowrap"
         >
           {quoteCopied ? (
             <>
-              <Check className="h-3 w-3 text-verified-ink" aria-hidden="true" />
+              <Check className="h-3 w-3 text-ink" aria-hidden="true" />
               <span>Copied</span>
             </>
           ) : (
@@ -118,9 +124,15 @@ export function NoteBreakdownClient({
   slug: string;
   initialNote?: NoteDetail | null;
 }) {
+  const { resolvedTheme } = useTheme();
+  const [mounted, setMounted] = React.useState(false);
   const [seekMs, setSeekMs] = React.useState<number | null>(null);
   const [seekCounter, setSeekCounter] = React.useState(0);
   const [copied, setCopied] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const noteQuery = useQuery({
     queryKey: queryKeys.noteDetail(slug),
@@ -277,19 +289,30 @@ export function NoteBreakdownClient({
 
   const filmLine = `${note.film_title}${note.film_year ? ` (${note.film_year})` : ""}`;
   const titleVt = safeViewTransitionName("note-title", note.slug);
+  // Apply optional hand-curated film LUT accent gently without altering images or readability.
+  const filmAccent =
+    mounted && resolvedTheme === "dark"
+      ? note.accent_dark ?? undefined
+      : mounted
+        ? note.accent_light ?? undefined
+        : undefined;
+  const articleStyle = filmAccent
+    ? ({ "--note-accent": filmAccent } as React.CSSProperties)
+    : undefined;
 
   return (
-    <article className="mx-auto max-w-[1280px] px-5 pt-10 pb-24 sm:px-8 lg:px-12">
+    <article style={articleStyle} className="note-lut-wash">
+      <div className="mx-auto max-w-[1440px] px-5 pt-10 pb-24 sm:px-8 lg:px-12">
       {/* Breadcrumb & title masthead */}
-      <header className="border-b border-hairline pb-8">
-        <div className="mb-4 flex flex-wrap items-center gap-2.5 font-mono text-xs uppercase tracking-[0.08em] text-muted tabular-nums">
+      <header className="pb-8">
+        <div className="mb-4 flex flex-wrap items-center gap-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-muted tabular-nums">
           <Link href="/" className="hover:text-ink">
             Browse
           </Link>
           <span aria-hidden="true">/</span>
           <Link
             href={`/?department=${encodeURIComponent(note.department)}`}
-            className="text-accent hover:opacity-80"
+            className="text-[var(--note-accent,var(--accent))] hover:opacity-80"
           >
             {formatDepartment(note.department)}
           </Link>
@@ -297,7 +320,7 @@ export function NoteBreakdownClient({
           {note.film_id ? (
             <Link
               href={`/films/${encodeURIComponent(note.film_id)}`}
-              className="hover:text-ink underline decoration-hairline underline-offset-4 hover:decoration-accent"
+              className="hover:text-ink underline decoration-hairline underline-offset-4 hover:decoration-[var(--note-accent,var(--accent))]"
             >
               {filmLine}
             </Link>
@@ -310,23 +333,23 @@ export function NoteBreakdownClient({
           <h1
             tabIndex={-1}
             style={{ viewTransitionName: titleVt }}
-            className="max-w-[28ch] font-display text-[clamp(2rem,4vw,3.35rem)] font-medium leading-[1.06] tracking-[-0.03em] text-ink text-balance outline-none w-fit"
+            className="max-w-[26ch] font-display text-[clamp(2.1rem,4.4vw,3.6rem)] font-medium leading-[1.04] tracking-[-0.03em] text-ink text-balance outline-none w-fit"
           >
             {note.title}
           </h1>
           <button
             type="button"
             onClick={() => void handleCopyLink()}
-            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 border border-hairline bg-mat px-3 py-1.5 font-mono text-xs uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink cursor-pointer"
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-muted transition-colors hover:text-ink cursor-pointer"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-verified-ink" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
                 <span>Copied</span>
               </>
             ) : (
               <>
-                <Link2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Copy link</span>
               </>
             )}
@@ -334,8 +357,8 @@ export function NoteBreakdownClient({
         </div>
       </header>
 
-      {/* Asymmetric 2-column reading layout */}
-      <div className="grid grid-cols-12 items-start gap-10 pt-10 lg:gap-12">
+      {/* Open 2-column reading layout */}
+      <div className="grid grid-cols-12 items-start gap-10 lg:gap-16">
         <div className="col-span-12 lg:col-span-8">
           <VideoEmbed
             sourceUrl={embedUrl}
@@ -352,9 +375,9 @@ export function NoteBreakdownClient({
 
           {/* Jump-to-quote timestamp strip (only shown when real video timestamps exist) */}
           {hasVideoTimestamps && (
-            <div className="flex flex-wrap items-center gap-2.5 border-b border-hairline py-6">
-              <span className="mr-1 font-mono text-xs uppercase tracking-[0.06em] text-muted">
-                Jump to quote:
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline py-4">
+              <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
+                Jump to quote
               </span>
               {sortedQuotes
                 .filter((q) => q.start_ms > 0)
@@ -367,22 +390,22 @@ export function NoteBreakdownClient({
                       onClick={() => handleJump(q.start_ms)}
                       className={
                         isActive
-                          ? "border border-accent bg-accent px-2.5 py-1 font-mono text-xs text-on-accent tabular-nums cursor-pointer"
-                          : "border border-hairline bg-mat px-2.5 py-1 font-mono text-xs text-ink transition-colors hover:border-ink tabular-nums cursor-pointer"
+                          ? "border-b-[1.5px] border-[var(--note-accent,var(--accent))] pb-0.5 font-mono text-xs text-ink tabular-nums cursor-pointer"
+                          : "border-b border-transparent pb-0.5 font-mono text-xs text-muted transition-colors hover:text-ink tabular-nums cursor-pointer"
                       }
                     >
-                      [{msToMmss(q.start_ms)}]
+                      {msToMmss(q.start_ms)}
                     </button>
                   );
                 })}
             </div>
           )}
 
-          {/* Quote-first breakdown (65ch reading measure; hides empty optional sections) */}
-          <div className="max-w-[65ch] divide-y divide-hairline">
+          {/* Quote-first breakdown (68ch reading measure; hides empty optional sections) */}
+          <div className="max-w-[68ch] divide-y divide-hairline">
             <section id="sec-problem" className="scroll-mt-24 py-10">
               <div className="mb-4 flex items-center justify-between gap-4">
-                <h2 className="font-mono text-xs uppercase tracking-[0.08em] text-accent">
+                <h2 className="font-mono text-[11px] uppercase tracking-[0.09em] text-[var(--note-accent,var(--accent))]">
                   Problem
                 </h2>
                 {sortedQuotes[0]?.start_ms > 0 && (
@@ -391,7 +414,7 @@ export function NoteBreakdownClient({
                     onClick={() => handleJump(sortedQuotes[0].start_ms)}
                     className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
                   >
-                    [{msToMmss(sortedQuotes[0].start_ms)}]
+                    {msToMmss(sortedQuotes[0].start_ms)}
                   </button>
                 )}
               </div>
@@ -419,7 +442,7 @@ export function NoteBreakdownClient({
                       onClick={() => handleJump(sortedQuotes[1].start_ms)}
                       className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
                     >
-                      [{msToMmss(sortedQuotes[1].start_ms)}]
+                      {msToMmss(sortedQuotes[1].start_ms)}
                     </button>
                   )}
                 </div>
@@ -449,7 +472,7 @@ export function NoteBreakdownClient({
                     onClick={() => handleJump(sortedQuotes[hasFailed ? 2 : 1].start_ms)}
                     className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
                   >
-                    [{msToMmss(sortedQuotes[hasFailed ? 2 : 1].start_ms)}]
+                    {msToMmss(sortedQuotes[hasFailed ? 2 : 1].start_ms)}
                   </button>
                 )}
               </div>
@@ -477,7 +500,7 @@ export function NoteBreakdownClient({
                       onClick={() => handleJump(sortedQuotes[3].start_ms)}
                       className="font-mono text-xs text-muted hover:text-ink tabular-nums cursor-pointer"
                     >
-                      [{msToMmss(sortedQuotes[3].start_ms)}]
+                      {msToMmss(sortedQuotes[3].start_ms)}
                     </button>
                   )}
                 </div>
@@ -656,6 +679,7 @@ export function NoteBreakdownClient({
           </div>
         </nav>
       )}
+      </div>
     </article>
   );
 }

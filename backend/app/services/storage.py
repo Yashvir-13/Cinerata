@@ -173,8 +173,9 @@ def resolve_note_cover(
     source_embed_url: str | None = None,
     backdrop_url: str | None = None,
 ) -> tuple[str | None, bool]:
-    """Pick the best visual cover: still, YouTube thumbnail, 16:9 backdrop, or 2:3 poster.
+    """Pick the best visual cover: still, 16:9 backdrop, YouTube thumbnail, or 2:3 poster.
 
+    Native TMDB backdrops stay clean and unwatermarked compared to YouTube thumbnails.
     Returns `(url, is_poster)` so the frontend frames widescreen art full-bleed
     and portrait TMDB posters uncropped on a plain mat (no derivative edits).
     """
@@ -203,12 +204,12 @@ def resolve_note_cover(
                 # Fall back if Supabase Storage env vars are absent.
                 pass
 
+    if backdrop_url and backdrop_url.strip():
+        return backdrop_url.strip(), False
+
     yt_thumb = _youtube_thumbnail_url(source_embed_url) or _youtube_thumbnail_url(source_url)
     if yt_thumb:
         return yt_thumb, False
-
-    if backdrop_url and backdrop_url.strip():
-        return backdrop_url.strip(), False
 
     if poster_url and poster_url.strip():
         return poster_url.strip(), True

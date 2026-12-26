@@ -46,7 +46,28 @@ from app.services.storage import resolve_note_cover
 router = APIRouter(prefix="/api", tags=["notes"])
 logger = logging.getLogger(__name__)
 _CURATOR_ROLES = frozenset({UserRole.CURATOR.value, UserRole.ADMIN.value})
+_NON_PERSON_NAMES = frozenset({"blender foundation"})
 _submit_rate_limit = make_rate_limit_dependency(name="submit", max_requests=10, window_seconds=60.0)
+
+
+def _is_embeddable_video_url(*urls: str | None) -> bool:
+    """Return True when any source URL points to an embeddable YouTube or Vimeo video."""
+    for raw in urls:
+        if not raw:
+            continue
+        low = raw.lower()
+        if any(
+            host in low
+            for host in ("youtube.com/watch", "youtu.be/", "youtube.com/embed", "vimeo.com/")
+        ):
+            return True
+    return False
+
+
+def _has_before_after_media(media_json: list[dict[str, Any]]) -> bool:
+    """Return True when a note carries both a before and an after still for comparison."""
+    kinds = {str(item.get("kind", "")).lower() for item in media_json}
+    return "before" in kinds and "after" in kinds
 
 
 async def _load_film_credits(session: AsyncSession, film_id: str) -> list[CreditInput]:
@@ -166,6 +187,10 @@ async def _to_note_detail(
         source_embed_url=film.source_embed_url,
         poster_url=film.poster_url,
         backdrop_url=film.backdrop_url,
+        accent_light=film.accent_light,
+        accent_dark=film.accent_dark,
+        has_video=_is_embeddable_video_url(film.source_embed_url, note.source_url),
+        has_comparison=_has_before_after_media(note.media_json),
         credits=credits,
         published_at=note.published_at,
         created_at=note.created_at,
@@ -380,6 +405,10 @@ async def list_notes(
                 "cover_url": cover_url,
                 "poster_url": film.poster_url,
                 "backdrop_url": film.backdrop_url,
+                "accent_light": film.accent_light,
+                "accent_dark": film.accent_dark,
+                "has_video": _is_embeddable_video_url(film.source_embed_url, note.source_url),
+                "has_comparison": _has_before_after_media(note.media_json),
                 "cover_is_poster": cover_is_poster,
                 "quote_count": len(note.quotes_json),
                 "media_count": len(note.media_json),
@@ -810,6 +839,8 @@ async def list_films(
             "year": film.year,
             "poster_url": film.poster_url,
             "backdrop_url": film.backdrop_url,
+            "accent_light": film.accent_light,
+            "accent_dark": film.accent_dark,
             "budget_tier": film.budget_tier,
             "note_count": int(note_count),
         }
@@ -837,6 +868,9 @@ async def list_people(
 
     grouped: dict[str, dict[str, Any]] = {}
     for person, role, film_id, note_id in rows:
+        # Exclude studio/organization entities from the individual Crew directory.
+        if person.normalized_name in _NON_PERSON_NAMES:
+            continue
         entry = grouped.get(person.id)
         if entry is None:
             entry = {
@@ -942,6 +976,8 @@ async def get_film(
         "year": film.year,
         "poster_url": film.poster_url,
         "backdrop_url": film.backdrop_url,
+        "accent_light": film.accent_light,
+        "accent_dark": film.accent_dark,
         "cover_url": fallback_cover,
         "budget_tier": film.budget_tier,
         "credits": [

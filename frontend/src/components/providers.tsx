@@ -47,9 +47,25 @@ function SmoothScrollGuard() {
         lenis.destroy();
       }
     };
+    // Route same-page hash links (e.g. #archive) through Lenis with header offset.
+    const handleAnchorClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest<HTMLAnchorElement>('a[href^="#"]');
+      if (!anchor) return;
+      const hash = anchor.getAttribute("href");
+      if (!hash || hash === "#") return;
+      const el = document.querySelector<HTMLElement>(hash);
+      if (!el) return;
+      event.preventDefault();
+      lenis.scrollTo(el, { offset: -76 });
+      window.history.replaceState(null, "", hash);
+    };
+
+    document.addEventListener("click", handleAnchorClick);
     media.addEventListener("change", handleChange);
 
     return () => {
+      document.removeEventListener("click", handleAnchorClick);
       media.removeEventListener("change", handleChange);
       window.cancelAnimationFrame(rafId);
       lenis.destroy();

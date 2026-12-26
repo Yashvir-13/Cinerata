@@ -134,7 +134,7 @@ export function LoginClient() {
   if (user) {
     return (
       <div className="mx-auto max-w-[440px] px-5 py-16 sm:px-6 sm:py-24">
-        <section className="border border-hairline bg-mat p-7 sm:p-8">
+        <section className="py-4">
           <div className="mb-5 flex items-center gap-2">
             <BrandMark />
             <span className="font-display text-xl font-medium tracking-[-0.02em] text-ink">
@@ -171,7 +171,7 @@ export function LoginClient() {
 
   return (
     <div className="mx-auto max-w-[440px] px-5 py-14 sm:px-6 sm:py-20">
-      <section className="border border-hairline bg-mat p-6 sm:p-8">
+      <section className="py-2">
         <div className="mb-6 flex flex-col gap-3">
           <div className="flex items-center gap-2">
             <BrandMark />

@@ -107,6 +107,10 @@ export interface NoteSummary {
   cover_url?: string | null;
   poster_url?: string | null;
   backdrop_url?: string | null;
+  accent_light?: string | null;
+  accent_dark?: string | null;
+  has_video?: boolean;
+  has_comparison?: boolean;
   cover_is_poster?: boolean;
   quote_count?: number;
   media_count?: number;
@@ -148,6 +152,10 @@ export interface NoteDetail {
   source_embed_url?: string | null;
   poster_url?: string | null;
   backdrop_url?: string | null;
+  accent_light?: string | null;
+  accent_dark?: string | null;
+  has_video?: boolean;
+  has_comparison?: boolean;
   credits: CreditInput[];
   published_at: string | null;
   created_at: string | null;
@@ -171,6 +179,10 @@ export interface SearchResultItem {
   cover_url?: string | null;
   poster_url?: string | null;
   backdrop_url?: string | null;
+  accent_light?: string | null;
+  accent_dark?: string | null;
+  has_video?: boolean;
+  has_comparison?: boolean;
   cover_is_poster?: boolean;
 }
 
@@ -299,6 +311,8 @@ export interface FilmDirectoryItem {
   year: number | null;
   poster_url: string | null;
   backdrop_url?: string | null;
+  accent_light?: string | null;
+  accent_dark?: string | null;
   budget_tier: BudgetTier;
   note_count: number;
 }
@@ -320,6 +334,8 @@ export interface FilmDetail {
   year: number | null;
   poster_url: string | null;
   backdrop_url?: string | null;
+  accent_light?: string | null;
+  accent_dark?: string | null;
   cover_url?: string | null;
   budget_tier: BudgetTier;
   credits: Array<{

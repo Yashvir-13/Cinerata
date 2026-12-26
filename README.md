@@ -65,8 +65,8 @@ uv sync --extra dev
 .venv\Scripts\mypy.exe
 .venv\Scripts\pytest.exe -v
 
-# 5. Run API server locally
-.venv\Scripts\uvicorn.exe app.main:app --reload
+# 5. Run API server locally (use run_dev.py on Windows so AsyncPostgresSaver stays active)
+.venv\Scripts\python.exe run_dev.py
 
 # 6. Run offline evaluation harness (from repo root)
 backend\.venv\Scripts\python.exe evals\run_eval.py

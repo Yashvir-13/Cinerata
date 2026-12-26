@@ -272,7 +272,7 @@ export function SubmitStudioClient() {
   if (!user) {
     return (
       <div className="mx-auto max-w-[460px] px-5 py-16 sm:px-6 sm:py-24">
-        <section className="border border-hairline bg-mat p-7 sm:p-8">
+        <section className="py-4">
           <h1
             tabIndex={-1}
             className="mb-3 font-display text-3xl font-medium tracking-[-0.025em] text-ink outline-none"

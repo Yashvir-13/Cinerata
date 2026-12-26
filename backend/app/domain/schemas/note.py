@@ -108,6 +108,10 @@ class NoteDetailOut(BaseModel):
     source_embed_url: str | None = None
     poster_url: str | None = None
     backdrop_url: str | None = None
+    accent_light: str | None = None
+    accent_dark: str | None = None
+    has_video: bool = False
+    has_comparison: bool = False
     credits: list[CreditInput]
     published_at: datetime | None = None
     created_at: datetime | None = None

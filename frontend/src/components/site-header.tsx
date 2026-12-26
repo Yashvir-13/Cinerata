@@ -36,11 +36,25 @@ export function SiteHeader() {
   const [scrolled, setScrolled] = React.useState(false);
 
   React.useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
+    const onScroll = () => {
+      if (pathname === "/") {
+        const hero = document.getElementById("cinerata-hero");
+        if (hero) {
+          // Stay in ivory-on-dark hero mode until the hero edge clears the sticky header.
+          setScrolled(hero.getBoundingClientRect().bottom <= 68);
+          return;
+        }
+      }
+      setScrolled(window.scrollY > 12);
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [pathname]);
 
   const shortName = React.useMemo(() => {
     if (!user) return "";
@@ -65,18 +79,32 @@ export function SiteHeader() {
   };
 
   const isCurator = user?.role === "curator" || user?.role === "admin";
+  // On the homepage hero, float transparently with ivory ink over the dark image scrim
+  // until the visitor scrolls down past the masthead edge.
+  const isHeroOverlay = pathname === "/" && !scrolled;
 
   return (
     <header
+      data-hero-header={isHeroOverlay ? "true" : "false"}
+      style={
+        isHeroOverlay
+          ? ({ "--hero-accent-active": "var(--hero-accent)" } as React.CSSProperties)
+          : undefined
+      }
       className={cn(
-        "sticky top-0 z-30 border-b border-hairline transition-colors duration-200",
-        scrolled ? "header-frosted" : "bg-bg/95"
+        "z-30 transition-colors duration-200",
+        pathname === "/" ? "fixed inset-x-0 top-0" : "sticky top-0",
+        isHeroOverlay
+          ? "border-b border-transparent bg-gradient-to-b from-black/62 via-black/28 to-transparent text-[#f3efe8]"
+          : scrolled
+            ? "header-frosted border-b border-hairline text-ink"
+            : "border-b border-hairline bg-bg/95 text-ink"
       )}
     >
-      <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-5 sm:px-8 lg:px-12">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-5 sm:px-8 lg:px-12">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 font-display text-[1.5rem] font-medium leading-none tracking-[-0.025em] text-ink whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2.5 font-display text-[1.45rem] font-medium leading-none tracking-[-0.025em] text-current whitespace-nowrap shrink-0"
         >
           <BrandMark />
           <span>Cinerata</span>
@@ -98,8 +126,10 @@ export function SiteHeader() {
                     className={cn(
                       "inline-flex min-h-9 items-center font-mono text-xs uppercase tracking-[0.08em] transition-colors duration-150 whitespace-nowrap",
                       active
-                        ? "border-b-[1.5px] border-accent text-ink"
-                        : "border-b border-transparent text-muted hover:text-ink"
+                        ? isHeroOverlay
+                          ? "border-b-[1.5px] border-[var(--hero-accent)] text-current"
+                          : "border-b-[1.5px] border-accent text-current"
+                        : "border-b border-transparent opacity-75 hover:opacity-100"
                     )}
                   >
                     {item.label}
@@ -109,15 +139,25 @@ export function SiteHeader() {
             })}
           </ul>
 
-          <span className="h-3.5 w-px bg-hairline" aria-hidden="true" />
+          <span
+            className={cn("h-3.5 w-px", isHeroOverlay ? "bg-white/25" : "bg-hairline")}
+            aria-hidden="true"
+          />
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Open search (Command K)"
-            className="inline-flex min-h-9 items-center gap-2 font-mono text-xs uppercase tracking-[0.06em] text-muted transition-colors hover:text-ink cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-9 items-center gap-2 font-mono text-xs uppercase tracking-[0.06em] opacity-80 transition-opacity hover:opacity-100 cursor-pointer whitespace-nowrap"
           >
             <Search className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden border border-hairline bg-mat px-1.5 py-0.5 text-[10px] tracking-[0.04em] text-muted lg:inline-block">
+            <span
+              className={cn(
+                "hidden px-1.5 py-0.5 text-[10px] tracking-[0.04em] lg:inline-block",
+                isHeroOverlay
+                  ? "border border-white/25 bg-black/25 text-white/80"
+                  : "border border-hairline bg-mat text-muted"
+              )}
+            >
               ⌘K
             </span>
           </button>
@@ -129,10 +169,15 @@ export function SiteHeader() {
                 <button
                   type="button"
                   aria-label="Account menu"
-                  className="inline-flex min-h-9 items-center gap-1.5 border border-hairline bg-mat px-3 py-1.5 font-mono text-xs uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink cursor-pointer whitespace-nowrap"
+                  className={cn(
+                    "inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 font-mono text-xs uppercase tracking-[0.06em] transition-colors cursor-pointer whitespace-nowrap",
+                    isHeroOverlay
+                      ? "border border-white/25 bg-black/25 text-[#f3efe8] hover:border-white/60"
+                      : "border border-hairline bg-mat text-ink hover:border-ink"
+                  )}
                 >
                   <span>{shortName}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                  <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
                 </button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-56 border-ink p-0">
@@ -184,7 +229,7 @@ export function SiteHeader() {
                 "inline-flex min-h-9 items-center font-mono text-xs uppercase tracking-[0.08em] transition-colors whitespace-nowrap",
                 pathname.startsWith("/login")
                   ? "border-b border-accent text-accent"
-                  : "border-b border-transparent text-ink hover:text-accent"
+                  : "border-b border-transparent text-current opacity-90 hover:opacity-100"
               )}
             >
               Sign in
@@ -198,7 +243,12 @@ export function SiteHeader() {
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Open search"
-            className="inline-flex h-9 w-9 items-center justify-center border border-hairline bg-mat text-ink hover:border-ink cursor-pointer"
+            className={cn(
+              "inline-flex h-9 w-9 items-center justify-center transition-colors cursor-pointer",
+              isHeroOverlay
+                ? "text-[#f3efe8] opacity-90 hover:opacity-100"
+                : "text-ink hover:text-accent"
+            )}
           >
             <Search className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -208,7 +258,12 @@ export function SiteHeader() {
               <button
                 type="button"
                 aria-label="Open navigation menu"
-                className="inline-flex h-9 w-9 items-center justify-center border border-hairline bg-mat text-ink hover:border-ink cursor-pointer"
+                className={cn(
+                  "inline-flex h-9 w-9 items-center justify-center transition-colors cursor-pointer",
+                  isHeroOverlay
+                    ? "text-[#f3efe8] opacity-90 hover:opacity-100"
+                    : "text-ink hover:text-accent"
+                )}
               >
                 <Menu className="h-4 w-4" aria-hidden="true" />
               </button>

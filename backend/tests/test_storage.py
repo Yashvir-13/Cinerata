@@ -527,14 +527,14 @@ class TestResolveNoteCover:
         assert url == "https://cdn.example/after.jpg"
         assert is_poster is False
 
-    def test_prefers_youtube_thumbnail_over_backdrop(self) -> None:
+    def test_prefers_backdrop_over_youtube_thumbnail(self) -> None:
         url, is_poster = resolve_note_cover(
             media_json=[],
             poster_url="https://image.tmdb.org/t/p/w342/poster.jpg",
             backdrop_url="https://image.tmdb.org/t/p/w1280/backdrop.jpg",
             source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         )
-        assert url == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        assert url == "https://image.tmdb.org/t/p/w1280/backdrop.jpg"
         assert is_poster is False
 
     def test_prefers_native_backdrop_over_poster_without_poster_flag(self) -> None:

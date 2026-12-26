@@ -28,24 +28,26 @@ export default function GuideHubPage() {
         </div>
       </header>
 
-      <section className="grid grid-cols-1 gap-x-10 gap-y-10 pt-10 md:grid-cols-2 lg:grid-cols-3">
+      <section className="grid grid-cols-1 gap-x-10 gap-y-12 pt-10 md:grid-cols-2 lg:grid-cols-3">
         {GUIDE_TOPICS.map((topic) => (
-          <article key={topic.slug} className="editorial-entry border-t border-hairline pt-6">
-            <Link href={`/guide/${topic.slug}`} className="group flex h-full flex-col justify-between gap-6">
+          <article key={topic.slug} className="editorial-entry">
+            <Link href={`/guide/${topic.slug}`} className="group flex h-full flex-col justify-between gap-5">
               <div>
-                <div className="mb-4 font-mono text-xs uppercase tracking-[0.08em] text-accent">
-                  {topic.label}
-                </div>
                 <EditorialImage
                   src={topic.coverImage}
                   alt={topic.coverAlt}
                   department={topic.department}
-                  className="mb-2 p-1.5"
+                  className="mb-3"
                 />
-                <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.05em] text-muted">
-                  {topic.coverCredit}
-                </p>
-                <h2 className="editorial-title-link mb-3 font-display text-[1.75rem] font-medium leading-[1.15] tracking-[-0.02em] text-ink">
+                <div className="mb-2 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-accent">
+                    {topic.label}
+                  </span>
+                  <span className="truncate font-mono text-[10px] uppercase tracking-[0.04em] text-muted">
+                    {topic.coverCredit}
+                  </span>
+                </div>
+                <h2 className="editorial-title-link mb-2 font-display text-[1.7rem] font-medium leading-[1.15] tracking-[-0.02em] text-ink">
                   {topic.title}
                 </h2>
                 <p className="text-[0.9375rem] leading-[1.6] text-muted">
@@ -53,12 +55,10 @@ export default function GuideHubPage() {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between border-t border-hairline pt-4 font-mono text-xs uppercase tracking-[0.08em]">
-                <span className="text-ink underline decoration-accent underline-offset-4">
-                  Open guide
-                </span>
+              <div className="flex items-center gap-2 pt-2 font-mono text-xs uppercase tracking-[0.08em] text-ink group-hover:text-accent">
+                <span>Open guide</span>
                 <ArrowRight
-                  className="h-3.5 w-3.5 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink"
+                  className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1"
                   aria-hidden="true"
                 />
               </div>

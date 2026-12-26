@@ -103,24 +103,54 @@ export function ThemeToggle() {
   };
 
   const isDark = mounted && resolvedTheme === "dark";
-  const nextLabel = isDark ? "Light" : "Dark";
+  const label = isDark ? "Worklight" : "Screening";
+  const title = isDark ? "Turn worklight on (Light mode)" : "Dim to screening room (Dark mode)";
 
   return (
     <button
       type="button"
       onClick={handleToggle}
-      aria-label={`Switch to ${nextLabel.toLowerCase()} mode`}
-      className="inline-flex min-h-9 items-center gap-2 font-mono text-xs uppercase tracking-[0.08em] text-muted transition-colors duration-150 hover:text-ink cursor-pointer"
+      title={mounted ? title : "Toggle studio lighting"}
+      aria-label={mounted ? title : "Toggle studio lighting"}
+      className="group inline-flex min-h-9 min-w-[6.1rem] items-center justify-end gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-current opacity-85 transition-opacity duration-150 hover:opacity-100 cursor-pointer whitespace-nowrap"
     >
-      <span
-        className={
-          isDark
-            ? "inline-block h-2.5 w-2.5 border border-ink bg-transparent transition-colors duration-150"
-            : "inline-block h-2.5 w-2.5 border border-ink bg-ink transition-colors duration-150"
-        }
+      {/* Minimal Fresnel studio lamp: beam lights up in Light (Worklight), dims in Dark (Screening) */}
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        className="h-4 w-4 shrink-0"
         aria-hidden="true"
-      />
-      <span>{mounted ? nextLabel : "Theme"}</span>
+      >
+        {/* Housing body + barn-door lip */}
+        <path
+          d="M4 9.5h7.5v5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+        <path
+          d="M11.5 9.5 14 7v10l-2.5-2.5"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        {/* Soft lamp beam cone shown when Worklight is active or when switching to it */}
+        <path
+          d="M15.5 10.5 21 7.5M16 12h5.5M15.5 13.5 21 16.5"
+          stroke={isDark ? "currentColor" : "var(--hero-accent-active, var(--accent))"}
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          className={
+            mounted
+              ? isDark
+                ? "opacity-35 transition-opacity duration-200 group-hover:opacity-95"
+                : "opacity-100 transition-opacity duration-200"
+              : "opacity-30"
+          }
+        />
+      </svg>
+      <span className={mounted ? "opacity-100" : "opacity-0"}>
+        {mounted ? label : "Screening"}
+      </span>
     </button>
   );
 }

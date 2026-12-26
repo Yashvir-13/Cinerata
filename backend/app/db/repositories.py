@@ -81,6 +81,10 @@ async def upsert_canonical_film(session: AsyncSession, film: FilmInput) -> Film:
             existing.poster_url = film.poster_url
         if film.backdrop_url:
             existing.backdrop_url = film.backdrop_url
+        if film.accent_light:
+            existing.accent_light = film.accent_light
+        if film.accent_dark:
+            existing.accent_dark = film.accent_dark
         if film.film_url:
             existing.film_url = film.film_url
         if film.source_embed_url:
@@ -95,6 +99,8 @@ async def upsert_canonical_film(session: AsyncSession, film: FilmInput) -> Film:
         year=film.year,
         poster_url=film.poster_url,
         backdrop_url=film.backdrop_url,
+        accent_light=film.accent_light,
+        accent_dark=film.accent_dark,
         film_url=film.film_url,
         source_embed_url=film.source_embed_url,
         budget_tier=film.budget_tier.value,

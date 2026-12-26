@@ -116,7 +116,7 @@ export function FilmsDirectoryClient({
           <p className="font-display text-2xl text-ink">No matching films yet.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-6 gap-y-10 pt-10 md:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-8 gap-y-12 pt-10 md:grid-cols-3 lg:grid-cols-4">
           {filtered.map((film) => (
             <article key={film.id} className="editorial-entry">
               <Link href={`/films/${encodeURIComponent(film.id)}`} className="group block">
@@ -126,9 +126,9 @@ export function FilmsDirectoryClient({
                   aspectClass="aspect-[2/3]"
                   alt={`${film.title} poster`}
                   filmTitle={film.title}
-                  className="mb-3.5 bg-mat p-3"
+                  className="mb-3.5"
                 />
-                <div className="meta-bracket mb-2 flex items-center justify-between gap-2 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
+                <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
                   <span>{formatBudgetTier(film.budget_tier)}</span>
                   <span>
                     {film.note_count} {film.note_count === 1 ? "note" : "notes"}

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .mark { fill: #141311; }
+    .cut { fill: #c83e2b; }
+    @media (prefers-color-scheme: dark) {
+      .mark { fill: #f3efe8; }
+      .cut { fill: #e5a93c; }
+    }
+  </style>
+  <!-- The Splice-Notch "C": bold architectural arc split by a registration shift -->
+  <path class="mark" d="M25.5 9.2A11.5 11.5 0 0 0 6.1 14.5h6.1a5.8 5.8 0 0 1 9.5-2.1l3.8-3.2Z"/>
+  <path class="mark" d="M4.6 17.5A11.5 11.5 0 0 0 24.4 23l-3.7-3.3a5.8 5.8 0 0 1-10-2.2H4.6Z"/>
+  <rect class="cut" x="21.5" y="14.5" width="6.5" height="3"/>
+</svg>

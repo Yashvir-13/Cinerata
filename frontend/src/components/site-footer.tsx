@@ -4,41 +4,41 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-hairline bg-bg py-10">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-6 px-5 sm:px-8 lg:px-12">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-5">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-col gap-1 lg:flex-row lg:items-baseline lg:gap-5">
             <span className="font-display text-lg font-medium text-ink">Cinerata</span>
             <p className="text-sm text-muted">
-              Plain production notes from real sets, linked to original sources.
+              Production notes from real sets, linked to original sources.
             </p>
           </div>
-          <nav aria-label="Footer" className="flex flex-wrap items-center gap-6">
+          <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-6 gap-y-2 md:flex-nowrap shrink-0">
             <Link
               href="/"
-              className="font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
+              className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
             >
               Browse
             </Link>
             <Link
               href="/films"
-              className="font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
+              className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
             >
               Films
             </Link>
             <Link
               href="/people"
-              className="font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
+              className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
             >
               Crew
             </Link>
             <Link
               href="/submit"
-              className="font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
+              className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
             >
               Submit
             </Link>
             <Link
               href="/guide"
-              className="font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
+              className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.08em] text-muted hover:text-ink"
             >
               Guide
             </Link>
@@ -55,7 +55,7 @@ export function SiteFooter() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="The Movie Database (TMDB)"
-              className="inline-flex shrink-0 items-center border border-hairline bg-mat px-2 py-0.5 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#01b4e4] hover:border-ink"
+              className="inline-flex shrink-0 items-center font-mono text-[10px] font-semibold tracking-[0.14em] text-[#01b4e4] hover:opacity-80"
             >
               TMDB
             </a>

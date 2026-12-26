@@ -38,25 +38,28 @@
   --radius-lg: 2px;
 }
 
-/* Native CSS View Transitions for quiet page-to-page continuity */
-@view-transition {
-  navigation: auto;
+/* Native CSS View Transitions gated behind motion preference (Modern Web Guidance) */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
 }
 
 :root {
   color-scheme: light dark;
 
-  /* Archival Print (Light — warmer archival ivory) */
-  --bg-light: #f2ede3;
-  --mat-light: #e9e2d5;
-  --surface-bright-light: #f7f3eb;
-  --surface-high-light: #e1d8c8;
-  --surface-highest-light: #d7cdbc;
-  --ink-light: #161412;
-  --muted-light: #5a554e;
-  --hairline-light: rgba(22, 20, 18, 0.14);
+  /* Cotton Print (Light — crisp warm alabaster, zero muddy beige) */
+  --bg-light: #f8f6f2;
+  --mat-light: #f0ede7;
+  --surface-bright-light: #ffffff;
+  --surface-high-light: #e6e2da;
+  --surface-highest-light: #dbd6cc;
+  --ink-light: #141311;
+  --muted-light: #59554e;
+  --hairline-light: rgba(20, 19, 17, 0.1);
   --outline-strong-light: #766f66;
   --accent-light: #c83e2b;
+  --hero-accent-light: #f06449;
   --on-accent-light: #ffffff;
   --accent-tint-light: #f4dcd6;
   --verified-light: #1b6b3a;
@@ -68,19 +71,20 @@
   --danger-light: #b3261e;
   --danger-bg-light: #f9dedc;
   --danger-ink-light: #410e0b;
-  --wash-top-light: #faf6ee;
+  --wash-top-light: #ffffff;
 
-  /* Screening Room (Dark — softer espresso-charcoal) */
-  --bg-dark: #121110;
-  --mat-dark: #1b1917;
-  --surface-bright-dark: #211f1c;
-  --surface-high-dark: #282522;
-  --surface-highest-dark: #312d29;
-  --ink-dark: #f0ebe2;
-  --muted-dark: #9b958c;
-  --hairline-dark: rgba(240, 235, 226, 0.13);
+  /* Screening Room (Dark — deep obsidian cinema black so stills glow) */
+  --bg-dark: #0b0b0c;
+  --mat-dark: #141416;
+  --surface-bright-dark: #111113;
+  --surface-high-dark: #1c1c1f;
+  --surface-highest-dark: #252529;
+  --ink-dark: #f3efe8;
+  --muted-dark: #9a948b;
+  --hairline-dark: rgba(243, 239, 232, 0.11);
   --outline-strong-dark: #6f6a63;
   --accent-dark: #e5a93c;
+  --hero-accent-dark: #e5a93c;
   --on-accent-dark: #14120d;
   --accent-tint-dark: #38290e;
   --verified-dark: #6ed08a;
@@ -92,7 +96,7 @@
   --danger-dark: #f2b8b5;
   --danger-bg-dark: #3b1412;
   --danger-ink-dark: #f9dedc;
-  --wash-top-dark: #221e19;
+  --wash-top-dark: #17171a;
 
   /* Fallback tokens for older browsers without light-dark() */
   --bg: var(--bg-light);
@@ -105,6 +109,7 @@
   --hairline: var(--hairline-light);
   --outline-strong: var(--outline-strong-light);
   --accent: var(--accent-light);
+  --hero-accent: var(--hero-accent-light);
   --on-accent: var(--on-accent-light);
   --accent-tint: var(--accent-tint-light);
   --verified: var(--verified-light);
@@ -139,6 +144,7 @@
     --hairline: var(--hairline-dark);
     --outline-strong: var(--outline-strong-dark);
     --accent: var(--accent-dark);
+    --hero-accent: var(--hero-accent-dark);
     --on-accent: var(--on-accent-dark);
     --accent-tint: var(--accent-tint-dark);
     --verified: var(--verified-dark);
@@ -166,6 +172,7 @@
   --hairline: var(--hairline-dark);
   --outline-strong: var(--outline-strong-dark);
   --accent: var(--accent-dark);
+  --hero-accent: var(--hero-accent-dark);
   --on-accent: var(--on-accent-dark);
   --accent-tint: var(--accent-tint-dark);
   --verified: var(--verified-dark);
@@ -196,6 +203,7 @@
     --hairline: light-dark(var(--hairline-light), var(--hairline-dark));
     --outline-strong: light-dark(var(--outline-strong-light), var(--outline-strong-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --hero-accent: light-dark(var(--hero-accent-light), var(--hero-accent-dark));
     --on-accent: light-dark(var(--on-accent-light), var(--on-accent-dark));
     --accent-tint: light-dark(var(--accent-tint-light), var(--accent-tint-dark));
     --verified: light-dark(var(--verified-light), var(--verified-dark));
@@ -253,20 +261,47 @@ body {
   color: var(--on-accent);
 }
 
-/* Subtle static paper/film grain texture overlay (~3.6% light / 4.5% dark, never animated) */
+/* Subtle static grain placed at z-index: 0 behind content so stills & text stay razor sharp */
 .film-grain-overlay {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 0;
   pointer-events: none;
-  opacity: 0.036;
+  opacity: 0.024;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 180px 180px;
 }
 
 :root.dark .film-grain-overlay {
-  opacity: 0.045;
+  opacity: 0.03;
+}
+
+/* Keep hash anchors clear of the sticky/floating header */
+#archive,
+[id^="sec-"] {
+  scroll-margin-top: 5.5rem;
+}
+
+/* Smooth matte bars for optional 2.39:1 anamorphic film-gate toggle */
+.gate-bar {
+  transition: height 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-bar {
+    transition: none;
+  }
+}
+
+/* Per-film LUT wash helper applied whisper-soft on /notes/[slug] only */
+.note-lut-wash {
+  background-image: radial-gradient(
+    ellipse 85% 460px at 50% 0%,
+    color-mix(in oklab, var(--note-accent, var(--accent)) 10%, transparent),
+    transparent 74%
+  );
+  background-repeat: no-repeat;
 }
 
 /* Light frosted translucent header surface when scrolled */

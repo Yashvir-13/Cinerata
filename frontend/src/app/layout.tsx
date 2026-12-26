@@ -75,13 +75,15 @@ export default function RootLayout({
           Skip to main content
         </a>
         <div className="film-grain-overlay" aria-hidden="true" />
-        <Providers>
-          <SiteHeader />
-          <main id="main-content" className="flex-1">
-            {children}
-          </main>
-          <SiteFooter />
-        </Providers>
+        <div className="relative z-10 flex min-h-[100dvb] flex-col">
+          <Providers>
+            <SiteHeader />
+            <main id="main-content" className="flex-1">
+              {children}
+            </main>
+            <SiteFooter />
+          </Providers>
+        </div>
       </body>
     </html>
   );

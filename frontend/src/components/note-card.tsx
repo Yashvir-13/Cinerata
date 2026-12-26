@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
 
 import { EditorialImage } from "./editorial-image";
 import {
@@ -21,6 +21,10 @@ export interface DisplayNoteItem {
   budget_tier: string;
   cover_url?: string | null;
   cover_is_poster?: boolean;
+  has_video?: boolean;
+  has_comparison?: boolean;
+  accent_light?: string | null;
+  accent_dark?: string | null;
   quote_count?: number;
   media_count?: number;
   tags?: string[];
@@ -45,6 +49,10 @@ export function fromNoteSummary(note: NoteSummary): DisplayNoteItem {
     budget_tier: note.budget_tier,
     cover_url: note.cover_url ?? note.poster_url ?? null,
     cover_is_poster: note.cover_is_poster ?? false,
+    has_video: note.has_video ?? false,
+    has_comparison: note.has_comparison ?? false,
+    accent_light: note.accent_light ?? null,
+    accent_dark: note.accent_dark ?? null,
     quote_count: note.quote_count,
     media_count: note.media_count,
     tags: note.tags,
@@ -78,7 +86,7 @@ export function fromSearchResult(item: SearchResultItem): DisplayNoteItem {
 interface NoteCardProps {
   note: DisplayNoteItem;
   variant: "featured" | "editorial" | "list" | "contact";
-  /** Disable view-transition-name on duplicate shelves so names stay unique per page. */
+  /** Disable view-transition-name when a note could appear on multiple shelves. */
   enableViewTransition?: boolean;
 }
 
@@ -92,8 +100,8 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
 
   if (variant === "featured") {
     return (
-      <article className="editorial-entry border-b border-hairline pb-12">
-        <Link href={href} className="group grid grid-cols-12 items-start gap-8 lg:gap-10">
+      <article className="editorial-entry pb-12">
+        <Link href={href} className="group grid grid-cols-12 items-center gap-8 lg:gap-12">
           <div className="col-span-12 lg:col-span-7">
             <EditorialImage
               src={note.cover_url}
@@ -102,88 +110,54 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
               alt={`${note.film_title} — ${note.title}`}
               department={note.department}
               filmTitle={filmLine}
-              className="p-3"
               style={frameVt ? { viewTransitionName: frameVt } : undefined}
             />
           </div>
 
-          <div className="col-span-12 flex flex-col justify-between gap-6 pt-1 lg:col-span-5">
-            <div>
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="bg-ink px-1.5 py-0.5 font-mono text-xs uppercase tracking-[0.06em] text-bg dark:bg-accent dark:text-on-accent">
-                    {deptLabel}
-                  </span>
-                  {note.contributor_verified && note.submitted_by_kind === "filmmaker" && (
-                    <span className="inline-flex items-center gap-1 bg-verified-bg px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.05em] text-verified-ink">
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                      Verified Crew
-                    </span>
-                  )}
-                </div>
-                <span className="font-mono text-xs uppercase tracking-[0.06em] text-muted tabular-nums">
-                  {budgetLabel}
-                  {note.start_ms != null && note.start_ms > 0 ? ` · ${msToMmss(note.start_ms)}` : ""}
+          <div className="col-span-12 flex flex-col gap-4 lg:col-span-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] uppercase tracking-[0.08em] text-muted tabular-nums">
+              {note.has_video && (
+                <span className="inline-flex items-center gap-1 text-accent">
+                  <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                  Video
                 </span>
-              </div>
-
-              <h2
-                style={titleVt ? { viewTransitionName: titleVt } : undefined}
-                className="editorial-title-link mb-4 font-display text-[clamp(1.85rem,3vw,2.6rem)] font-medium leading-[1.1] tracking-[-0.025em] text-ink text-balance w-fit"
-              >
-                {note.title}
-              </h2>
-
-              <div className="mb-5 font-mono text-xs uppercase tracking-[0.06em] text-muted tabular-nums">
-                {filmLine}
-              </div>
-
-              {note.quote ? (
-                <blockquote className="mt-4 border-l-2 border-accent pl-4">
-                  <p className="font-display text-[1.05rem] italic leading-[1.6] text-ink line-clamp-4">
-                    &ldquo;{note.quote}&rdquo;
-                  </p>
-                  {(note.quote_speaker || note.source_name) && (
-                    <footer className="mt-2 font-mono text-[11px] uppercase tracking-[0.05em] text-muted">
-                      {[
-                        note.quote_speaker && note.quote_speaker_role
-                          ? `${note.quote_speaker}, ${note.quote_speaker_role}`
-                          : note.quote_speaker,
-                        note.source_name,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </footer>
-                  )}
-                </blockquote>
-              ) : (
-                <p className="max-w-[48ch] text-[1.0625rem] leading-[1.65] text-muted">
-                  {note.problem}
-                </p>
+              )}
+              <span className="text-ink">{deptLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>{budgetLabel}</span>
+              {note.start_ms != null && note.start_ms > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{msToMmss(note.start_ms)}</span>
+                </>
               )}
             </div>
 
-            <div className="flex items-center justify-between border-t border-hairline pt-5">
-              <span className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.08em] text-ink underline decoration-accent underline-offset-4">
-                Read note
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-              <span className="font-mono text-xs uppercase tracking-[0.06em] text-muted tabular-nums">
-                {[
-                  note.quote_count
-                    ? `${note.quote_count} ${note.quote_count === 1 ? "QUOTE" : "QUOTES"}`
-                    : null,
-                  note.media_count
-                    ? `${note.media_count} ${note.media_count === 1 ? "FRAME" : "FRAMES"}`
-                    : null,
-                  !note.quote_count && !note.media_count && note.tags?.length
-                    ? note.tags.slice(0, 2).join(" · ")
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </div>
+            <h2
+              style={titleVt ? { viewTransitionName: titleVt } : undefined}
+              className="editorial-title-link font-display text-[clamp(1.85rem,3vw,2.55rem)] font-medium leading-[1.08] tracking-[-0.025em] text-ink text-balance"
+            >
+              {note.title}
+            </h2>
+
+            <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted">
+              {filmLine}
+            </p>
+
+            {note.quote ? (
+              <p className="mt-1 font-display text-[1.08rem] italic leading-[1.55] text-ink/85 line-clamp-3">
+                &ldquo;{note.quote}&rdquo;
+              </p>
+            ) : (
+              <p className="max-w-[48ch] text-[0.95rem] leading-[1.6] text-muted">
+                {note.problem}
+              </p>
+            )}
+
+            <span className="mt-2 inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.08em] text-ink transition-colors group-hover:text-accent">
+              {note.has_video ? "Watch breakdown" : "Read note"}
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" aria-hidden="true" />
+            </span>
           </div>
         </Link>
       </article>
@@ -195,24 +169,28 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
       <article className="editorial-entry">
         <Link
           href={href}
-          className="grid grid-cols-12 items-baseline gap-3 px-2 py-4 transition-colors duration-150 hover:bg-mat sm:gap-4"
+          className="grid grid-cols-12 items-baseline gap-3 py-4 transition-colors duration-150 hover:text-accent sm:gap-4"
         >
           <span
             style={titleVt ? { viewTransitionName: titleVt } : undefined}
-            className="editorial-title-link col-span-12 font-display text-xl font-medium leading-snug text-ink sm:col-span-6"
+            className="editorial-title-link col-span-12 font-display text-xl font-medium leading-snug text-ink sm:col-span-5"
           >
+            {note.has_video && (
+              <Play
+                className="mr-2 inline h-3 w-3 -translate-y-0.5 fill-current text-accent"
+                aria-hidden="true"
+              />
+            )}
             {note.title}
           </span>
-          <span className="col-span-6 font-mono text-xs uppercase tracking-[0.05em] text-muted sm:col-span-3">
+          <span className="col-span-5 font-mono text-[11px] uppercase tracking-[0.05em] text-muted sm:col-span-3">
             {filmLine}
           </span>
-          <span className="col-span-4 font-mono text-xs uppercase tracking-[0.05em] text-ink sm:col-span-2">
+          <span className="col-span-4 font-mono text-[11px] uppercase tracking-[0.05em] text-ink sm:col-span-2">
             {deptLabel}
           </span>
-          <span className="col-span-2 text-right font-mono text-xs uppercase tracking-[0.05em] text-muted tabular-nums sm:col-span-1">
-            {note.start_ms != null && note.start_ms > 0
-              ? msToMmss(note.start_ms)
-              : budgetLabel.split(" ")[0]}
+          <span className="col-span-3 whitespace-nowrap text-right font-mono text-[11px] uppercase tracking-[0.05em] text-muted tabular-nums sm:col-span-2">
+            {budgetLabel}
           </span>
         </Link>
       </article>
@@ -223,19 +201,19 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
     return (
       <article className="editorial-entry">
         <Link href={href} className="group block">
-          {/* Generous passe-partout matte framing for archival contact-sheet feel */}
           <EditorialImage
             src={note.cover_url}
             isPoster={note.cover_is_poster}
             alt={`${note.film_title} — ${note.title}`}
             department={note.department}
             filmTitle={filmLine}
-            className="mb-3.5 bg-mat p-4 sm:p-5"
+            className="mb-3"
             style={frameVt ? { viewTransitionName: frameVt } : undefined}
           />
-          <div className="meta-bracket mb-2 flex items-baseline justify-between gap-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
+          <div className="mb-1 flex items-baseline justify-between gap-3 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
             <span className="truncate">{filmLine}</span>
-            <span className="shrink-0">
+            <span className="inline-flex shrink-0 items-center gap-1">
+              {note.has_video && <Play className="h-2.5 w-2.5 fill-current text-accent" aria-hidden="true" />}
               {note.start_ms != null && note.start_ms > 0 ? msToMmss(note.start_ms) : deptLabel}
             </span>
           </div>
@@ -248,18 +226,8 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
   }
 
   return (
-    <article className="editorial-entry pt-2">
+    <article className="editorial-entry">
       <Link href={href} className="group block">
-        <div className="meta-bracket mb-3.5 flex items-center justify-between gap-3 py-2">
-          <span className="truncate font-mono text-[11px] uppercase tracking-[0.07em] text-ink">
-            {deptLabel} · {budgetLabel}
-          </span>
-          <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
-            {note.source_name ||
-              (note.start_ms != null && note.start_ms > 0 ? msToMmss(note.start_ms) : filmLine)}
-          </span>
-        </div>
-
         <EditorialImage
           src={note.cover_url}
           isPoster={note.cover_is_poster}
@@ -270,37 +238,31 @@ export function NoteCard({ note, variant, enableViewTransition = true }: NoteCar
           style={frameVt ? { viewTransitionName: frameVt } : undefined}
         />
 
+        <div className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] uppercase tracking-[0.07em] text-muted tabular-nums">
+          {note.has_video && (
+            <span className="inline-flex items-center gap-1 text-accent">
+              <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+              Video
+            </span>
+          )}
+          <span className="text-ink">{deptLabel}</span>
+          <span aria-hidden="true">·</span>
+          <span>{filmLine}</span>
+        </div>
+
         <h3
           style={titleVt ? { viewTransitionName: titleVt } : undefined}
-          className="editorial-title-link mb-2 font-display text-[clamp(1.4rem,2.1vw,1.8rem)] font-medium leading-[1.18] tracking-[-0.02em] text-ink text-balance w-fit"
+          className="editorial-title-link mb-2 font-display text-[clamp(1.35rem,2vw,1.7rem)] font-medium leading-[1.18] tracking-[-0.02em] text-ink text-balance"
         >
           {note.title}
         </h3>
 
-        <div className="mb-3 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
-          {filmLine}
-        </div>
-
         {note.quote ? (
-          <blockquote className="mt-3 border-l-2 border-accent pl-3.5">
-            <p className="font-display text-[1rem] italic leading-relaxed text-ink line-clamp-3">
-              &ldquo;{note.quote}&rdquo;
-            </p>
-            {(note.quote_speaker || note.source_name) && (
-              <footer className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.05em] text-muted">
-                {[
-                  note.quote_speaker && note.quote_speaker_role
-                    ? `${note.quote_speaker}, ${note.quote_speaker_role}`
-                    : note.quote_speaker,
-                  note.source_name,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </footer>
-            )}
-          </blockquote>
+          <p className="font-display text-[0.98rem] italic leading-relaxed text-muted line-clamp-2">
+            &ldquo;{note.quote}&rdquo;
+          </p>
         ) : (
-          <p className="max-w-[58ch] text-[0.9375rem] leading-[1.55] text-muted">
+          <p className="max-w-[58ch] text-[0.9375rem] leading-[1.55] text-muted line-clamp-2">
             {note.problem}
           </p>
         )}

@@ -9,6 +9,27 @@ import { formatCreditRole, formatInitials } from "@/lib/format";
 import type { CreditRole, PersonDirectoryItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+function PersonAvatar({ name, profileUrl }: { name: string; profileUrl: string | null }) {
+  const [broken, setBroken] = React.useState(false);
+  if (!profileUrl || broken) {
+    return (
+      <div className="flex h-14 w-14 shrink-0 items-center justify-center bg-mat font-display text-xl text-ink">
+        {formatInitials(name)}
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={profileUrl}
+      alt={name}
+      loading="lazy"
+      onError={() => setBroken(true)}
+      className="h-14 w-14 shrink-0 object-cover object-top"
+    />
+  );
+}
+
 export function PeopleDirectoryClient({
   initialPeople,
 }: {
@@ -112,40 +133,29 @@ export function PeopleDirectoryClient({
           <p className="font-display text-2xl text-ink">No matching crew credits yet.</p>
         </div>
       ) : (
-        <div className="mt-10 grid grid-cols-1 border-t border-l border-hairline sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-10 grid grid-cols-1 gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((person) => (
             <Link
               key={person.id}
               href={`/people/${encodeURIComponent(person.id)}`}
-              className="group flex flex-col justify-between gap-5 border-r border-b border-hairline bg-bg p-5 transition-colors hover:bg-mat"
+              className="group flex flex-col justify-between gap-4 border-b border-hairline pb-6 transition-colors hover:border-ink"
             >
               <div className="flex items-center gap-4">
-                {person.profile_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={person.profile_url}
-                    alt={person.name}
-                    loading="lazy"
-                    className="h-14 w-14 shrink-0 border border-hairline object-cover object-top"
-                  />
-                ) : (
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center border border-hairline bg-mat font-display text-xl text-ink">
-                    {formatInitials(person.name)}
-                  </div>
-                )}
+                <PersonAvatar name={person.name} profileUrl={person.profile_url} />
                 <div className="min-w-0">
-                  <h2 className="truncate font-display text-lg font-medium text-ink group-hover:underline group-hover:decoration-accent group-hover:underline-offset-4">
+                  <h2 className="truncate font-display text-xl font-medium text-ink group-hover:text-accent">
                     {person.name}
                   </h2>
-                  <p className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.06em] text-muted">
+                  <p className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.07em] text-muted">
                     {formatCreditRole(person.primary_role)}
                   </p>
                 </div>
               </div>
-              <div className="meta-bracket flex items-center justify-between py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] text-muted tabular-nums">
+              <div className="flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.07em] text-muted tabular-nums">
                 <span>
                   {person.film_count} {person.film_count === 1 ? "film" : "films"}
                 </span>
+                <span aria-hidden="true">·</span>
                 <span>
                   {person.note_count} {person.note_count === 1 ? "note" : "notes"}
                 </span>

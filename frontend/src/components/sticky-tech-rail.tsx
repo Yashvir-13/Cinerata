@@ -115,23 +115,23 @@ export function StickyTechRail({
 
   return (
     <aside
-      aria-label="Technical sheet"
-      className="border border-hairline bg-mat p-5 sm:p-6 lg:sticky lg:top-24"
+      aria-label="Details"
+      className="lg:sticky lg:top-24"
     >
-      <div className="border-b border-hairline pb-3.5 font-mono text-xs uppercase tracking-[0.08em] text-muted">
-        Technical Sheet
+      <div className="border-t border-hairline pt-4 pb-3 font-mono text-[11px] uppercase tracking-[0.09em] text-muted">
+        Production Details
       </div>
 
       {note.poster_url && (
-        <div className="mt-4 mb-2 border border-hairline bg-bg p-2">
-          <Link href={note.film_id ? `/films/${encodeURIComponent(note.film_id)}` : "#"} className="block">
-            {/* Uncropped 2:3 TMDB poster thumbnail */}
+        <div className="mt-3 mb-5">
+          <Link href={note.film_id ? `/films/${encodeURIComponent(note.film_id)}` : "#"} className="block w-fit">
+            {/* Uncropped 2:3 TMDB poster thumbnail without box borders */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={note.poster_url}
               alt={`${note.film_title} poster`}
               loading="lazy"
-              className="mx-auto block aspect-[2/3] w-28 object-cover"
+              className="block aspect-[2/3] w-28 object-cover"
             />
           </Link>
         </div>
@@ -209,9 +209,12 @@ export function StickyTechRail({
               <span className="text-xs text-muted">{note.submitted_by_name}</span>
             )}
             {note.contributor_verified && (
-              <span className="inline-flex items-center gap-1 bg-verified-bg px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.05em] text-verified-ink">
+              <span
+                title="Contributor confirmed by Cinerata"
+                className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.06em] text-muted"
+              >
                 <Check className="h-3 w-3" aria-hidden="true" />
-                Verified
+                Confirmed
               </span>
             )}
           </dd>
@@ -280,20 +283,25 @@ export function StickyTechRail({
         </div>
       )}
 
+      {/* Quiet verification line replacing loud green quote pills */}
+      <p className="mt-6 border-t border-hairline pt-5 text-xs leading-relaxed text-muted">
+        Every quote and timestamp on this page is checked against the original source before publishing.
+      </p>
+
       {/* Tags */}
       {note.tags.length > 0 && (
         <div className="mt-6 border-t border-hairline pt-5">
-          <div className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-muted">
+          <div className="mb-3 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
             Tags
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-x-3 gap-y-1.5">
             {note.tags.map((tag) => (
               <Link
                 key={tag}
                 href={`/?tag=${encodeURIComponent(tag)}`}
-                className="border border-hairline bg-bg px-2 py-1 font-mono text-[11px] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
+                className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted transition-colors hover:text-ink"
               >
-                {tag}
+                #{tag}
               </Link>
             ))}
           </div>
@@ -302,12 +310,12 @@ export function StickyTechRail({
 
       {/* Primary source link CTA */}
       {(isSafeHttpUrl(note.source_url) || isSafeHttpUrl(note.source_embed_url)) && (
-        <div className="mt-6 border-t border-hairline pt-6">
+        <div className="mt-6 border-t border-hairline pt-5">
           <a
             href={(isSafeHttpUrl(note.source_url) ? note.source_url : note.source_embed_url) ?? "#"}
             target="_blank"
             rel="noopener noreferrer"
-            className="block w-full border border-ink px-4 py-3 text-center font-mono text-xs uppercase tracking-[0.08em] text-ink transition-colors hover:bg-ink hover:text-bg"
+            className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.08em] text-ink underline decoration-[var(--note-accent,var(--accent))] underline-offset-4 transition-opacity hover:opacity-75"
           >
             Open original source ↗
           </a>
